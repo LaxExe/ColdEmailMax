@@ -6,6 +6,8 @@ export type EmailLength = 'ultra-short' | 'short';
 
 export type EmailGoal = 'chat' | 'feedback' | 'role' | 'partnership' | 'custom';
 
+export type ContextTrigger = 'linkedin' | 'hiring' | 'open-role' | 'news' | null;
+
 export type DraftStatus = 'draft' | 'sent' | 'replied';
 
 export type GenerationMode = 'ai' | 'template';
@@ -44,6 +46,7 @@ export interface EmailDraft {
   subject: string;
   body: string;
   extraContext?: string;
+  contextTrigger?: ContextTrigger;
   status: DraftStatus;
   mode: GenerationMode;
   createdAt: string;

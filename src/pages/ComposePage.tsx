@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ContextDoc,
+  ContextTrigger,
   EmailCandidate,
   EmailDraft,
   EmailGoal,
@@ -66,6 +67,17 @@ const LENGTHS: Array<{ id: EmailLength; label: string }> = [
   { id: 'short', label: 'Short (~100w)' },
 ];
 
+const CONTEXT_TRIGGERS: Array<{
+  id: Exclude<ContextTrigger, null>;
+  label: string;
+  starter: string;
+}> = [
+  { id: 'linkedin', label: 'LinkedIn post', starter: 'Saw your LinkedIn post about ' },
+  { id: 'hiring', label: 'Team hiring', starter: 'Noticed your team has already been hiring for summer ' },
+  { id: 'open-role', label: 'Open role', starter: 'Saw the open position on your team for ' },
+  { id: 'news', label: 'Recent news', starter: 'Saw the recent update about ' },
+];
+
 export const ComposePage: React.FC<ComposePageProps> = ({
   workspace,
   profile,
@@ -88,8 +100,11 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const [senderName, setSenderName] = useState(profile.name);
   const [senderIntro, setSenderIntro] = useState(profile.intro);
   const [extraContext, setExtraContext] = useState('');
+  const [contextTrigger, setContextTrigger] = useState<ContextTrigger>(null);
   const [goal, setGoal] = useState<EmailGoal>('chat');
   const [length, setLength] = useState<EmailLength>('ultra-short');
+
+  const extraContextRef = useRef<HTMLTextAreaElement>(null);
 
   const [expandedDocIds, setExpandedDocIds] = useState<Record<string, boolean>>({});
   const [addingContext, setAddingContext] = useState(false);
@@ -98,10 +113,41 @@ export const ComposePage: React.FC<ComposePageProps> = ({
 
   const handleVoiceChunk = useCallback((chunk: string) => {
     setExtraContext((prev) => {
-      const base = prev.trim();
+      const base = prev.trimEnd();
       return base ? `${base} ${chunk}` : chunk;
     });
   }, []);
+
+  const handleSelectTrigger = (triggerId: Exclude<ContextTrigger, null>) => {
+    const chosen = CONTEXT_TRIGGERS.find((t) => t.id === triggerId);
+    if (!chosen) return;
+
+    if (contextTrigger === triggerId) {
+      setContextTrigger(null);
+      if (extraContext === chosen.starter) {
+        setExtraContext('');
+      }
+      return;
+    }
+
+    const isEmptyOrUntouchedStarter =
+      !extraContext.trim() ||
+      CONTEXT_TRIGGERS.some((t) => t.starter.trim() === extraContext.trim());
+
+    setContextTrigger(triggerId);
+    if (isEmptyOrUntouchedStarter) {
+      setExtraContext(chosen.starter);
+    }
+
+    window.setTimeout(() => {
+      const el = extraContextRef.current;
+      if (el) {
+        el.focus();
+        const end = el.value.length;
+        el.setSelectionRange(end, end);
+      }
+    }, 0);
+  };
 
   const voice = useVoiceInput({ onTranscript: handleVoiceChunk });
 
@@ -137,6 +183,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     setSubject(activeDraft.subject);
     setBody(activeDraft.body);
     setExtraContext(activeDraft.extraContext || '');
+    setContextTrigger(activeDraft.contextTrigger || null);
     setMode(activeDraft.mode);
     setCandidates([]);
     setShowCandidates(false);
@@ -219,6 +266,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           senderIntro,
           senderLink: profile.link,
           extraContext: extraContext.trim() || undefined,
+          contextTrigger: contextTrigger || undefined,
           preloadedContext: activePreloaded || undefined,
           goal,
           length,
@@ -273,6 +321,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       subject: subject.trim(),
       body,
       extraContext: extraContext.trim() || undefined,
+      contextTrigger: contextTrigger || undefined,
       status: activeDraft?.id === id ? activeDraft.status : 'draft',
       mode,
       createdAt: activeDraft?.id === id ? activeDraft.createdAt : now,
@@ -294,6 +343,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     setSubject('');
     setBody('');
     setExtraContext('');
+    setContextTrigger(null);
     setCandidates([]);
     setShowCandidates(false);
     setMxStatus(null);
@@ -490,6 +540,101 @@ export const ComposePage: React.FC<ComposePageProps> = ({
             </div>
           </div>
 
+          {/* Additional context (Why now) */}
+          <div className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                Additional context
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(extraContext.trim() || contextTrigger) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtraContext('');
+                      setContextTrigger(null);
+                    }}
+                    className="text-[11px] font-mono text-neutral-400 hover:text-neutral-900 px-1.5 py-0.5 transition-colors"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={voice.toggle}
+                  disabled={!voice.isSupported}
+                  title={
+                    voice.isSupported
+                      ? voice.isListening
+                        ? 'Stop recording'
+                        : 'Speak your hook or why you are reaching out'
+                      : 'Voice input is not supported in this browser'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    voice.isListening
+                      ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                      : 'bg-white text-neutral-700 border-line hover:bg-subtle hover:text-neutral-900'
+                  }`}
+                >
+                  {voice.isListening ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
+                      <Square className="w-2.5 h-2.5 fill-current" />
+                      <span>Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3 h-3" />
+                      <span>Speak</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {CONTEXT_TRIGGERS.map((chip) => {
+                const active = contextTrigger === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => handleSelectTrigger(chip.id)}
+                    className={`px-2 py-1 text-[11px] rounded-md border transition-colors ${
+                      active
+                        ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
+                        : 'bg-white text-neutral-600 border-line hover:text-neutral-900 hover:bg-subtle'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div>
+              <textarea
+                ref={extraContextRef}
+                id="extra-context"
+                rows={3}
+                value={extraContext}
+                onChange={(e) => setExtraContext(e.target.value)}
+                placeholder="e.g. Saw your LinkedIn post, noticed summer hiring, or spotted an open role on your team."
+                className={`${inputClass} resize-none`}
+              />
+              {voice.isListening && voice.interimTranscript && (
+                <p className="mt-1 text-[11px] font-mono text-neutral-500 italic truncate">
+                  {voice.interimTranscript}
+                </p>
+              )}
+              {voice.error && (
+                <p className="mt-1 text-[11px] font-mono text-red-600">
+                  {voice.error}
+                </p>
+              )}
+            </div>
+          </div>
+
           {/* Your Intro & Goal */}
           <div className="p-4 space-y-3">
             <div className="text-xs font-semibold text-neutral-900 tracking-tight">
@@ -522,73 +667,6 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 placeholder="I'm a CS student building fast developer tools."
                 className={`${inputClass} resize-none`}
               />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label htmlFor="extra-context" className="text-[11px] font-medium text-neutral-600">
-                  Voice / role context
-                </label>
-                <div className="flex items-center gap-1.5">
-                  {extraContext.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => setExtraContext('')}
-                      className="text-[11px] font-mono text-neutral-400 hover:text-neutral-900 px-1.5 py-0.5 transition-colors"
-                    >
-                      Clear
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={voice.toggle}
-                    disabled={!voice.isSupported}
-                    title={
-                      voice.isSupported
-                        ? voice.isListening
-                          ? 'Stop recording'
-                          : 'Speak the gist of your email'
-                        : 'Voice input is not supported in this browser'
-                    }
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                      voice.isListening
-                        ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
-                        : 'bg-white text-neutral-700 border-line hover:bg-subtle hover:text-neutral-900'
-                    }`}
-                  >
-                    {voice.isListening ? (
-                      <>
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
-                        <Square className="w-2.5 h-2.5 fill-current" />
-                        <span>Stop</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="w-3 h-3" />
-                        <span>Speak</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-              <textarea
-                id="extra-context"
-                rows={2}
-                value={extraContext}
-                onChange={(e) => setExtraContext(e.target.value)}
-                placeholder="Optional: say or paste the open role or gist of what you want to mention."
-                className={`${inputClass} resize-none`}
-              />
-              {voice.isListening && voice.interimTranscript && (
-                <p className="mt-1 text-[11px] font-mono text-neutral-500 italic truncate">
-                  {voice.interimTranscript}
-                </p>
-              )}
-              {voice.error && (
-                <p className="mt-1 text-[11px] font-mono text-red-600">
-                  {voice.error}
-                </p>
-              )}
             </div>
 
             <div>

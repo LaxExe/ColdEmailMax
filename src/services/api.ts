@@ -1,5 +1,6 @@
 import {
   ApiHealth,
+  ContextTrigger,
   EmailCandidate,
   EmailGoal,
   EmailLength,
@@ -41,6 +42,7 @@ export interface GenerateEmailInput {
   senderIntro: string;
   senderLink: string;
   extraContext?: string;
+  contextTrigger?: ContextTrigger;
   preloadedContext?: string;
   goal: EmailGoal;
   length: EmailLength;
@@ -174,15 +176,10 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
   const linkLine = input.senderLink.trim() ? `\n${input.senderLink.trim()}` : '';
   const isUltraShort = input.length === 'ultra-short';
 
-  const opener = blurb
-    ? `Came across ${company} recently — ${blurb.charAt(0).toLowerCase() + blurb.slice(1)}.`
-    : `Came across ${company} recently and wanted to reach out briefly.`;
-
   const extra = (input.extraContext || '').trim().replace(/\.$/, '');
   const introSentence = intro
     ? `${intro}.`
     : `I'm reaching out because what you're building overlaps with what I'm focused on.`;
-  const contextLine = extra ? `${extra}.` : '';
 
   const subjectByGoal: Record<EmailGoal, string> = {
     chat: `quick question re: ${company.toLowerCase()}`,
@@ -203,13 +200,21 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
   const subject = subjectByGoal[input.goal];
   const ask = askByGoal[input.goal];
 
-  const middleBlock = contextLine
-    ? `${introSentence} ${contextLine}`
-    : introSentence;
+  let opener: string;
+  if (extra) {
+    const hookSentence = `${extra.charAt(0).toUpperCase() + extra.slice(1)}.`;
+    opener = blurb
+      ? `${hookSentence} Liked what ${company} is doing (${blurb.charAt(0).toLowerCase() + blurb.slice(1)}).`
+      : hookSentence;
+  } else {
+    opener = blurb
+      ? `Came across ${company} recently — ${blurb.charAt(0).toLowerCase() + blurb.slice(1)}.`
+      : `Came across ${company} recently and wanted to reach out briefly.`;
+  }
 
   const body = isUltraShort
-    ? `Hi ${firstName},\n\n${opener} ${middleBlock}\n\n${ask}\n\nBest,\n${senderName}${linkLine}`
-    : `Hi ${firstName},\n\n${opener}\n\n${middleBlock}\n\n${ask}\n\nThanks,\n${senderName}${linkLine}`;
+    ? `Hi ${firstName},\n\n${opener} ${introSentence}\n\n${ask}\n\nBest,\n${senderName}${linkLine}`
+    : `Hi ${firstName},\n\n${opener}\n\n${introSentence}\n\n${ask}\n\nThanks,\n${senderName}${linkLine}`;
 
   return { subject, body };
 }

@@ -11,6 +11,7 @@ interface GenerateEmailPayload {
   senderName?: string;
   senderIntro?: string;
   extraContext?: string;
+  contextTrigger?: string | null;
   preloadedContext?: string;
   goal?: string;
   length?: 'ultra-short' | 'short';
@@ -94,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
     '- Light, understated mention of what the company does — never over-specific or creepy.',
     '- Short 1-sentence sender intro.',
     hasExtraContext
-      ? '- Use the extra voice/role context as the main reason for reaching out (e.g. the open role or specific angle), while keeping it concise.'
+      ? '- Open the email right after the greeting using the Additional context as the natural hook (e.g. a LinkedIn post, team hiring, or open role), then flow smoothly into the 1-sentence intro and ask without repeating the company blurb awkwardly.'
       : '- Keep it standard and minimal-context — do not invent specific open roles or fake observations.',
     hasPreloadedContext
       ? '- From the sender background notes, pick only 1-2 directly relevant details. Never dump a full bio or resume.'
@@ -114,7 +115,8 @@ export async function POST(request: Request): Promise<Response> {
     payload.companyBlurb ? `Brief company blurb: ${payload.companyBlurb}` : '',
     `Sender name: ${payload.senderName || ''}`,
     `Sender intro: ${payload.senderIntro || ''}`,
-    hasExtraContext ? `Voice / role context: ${payload.extraContext!.trim()}` : '',
+    payload.contextTrigger ? `Hook type: ${payload.contextTrigger}` : '',
+    hasExtraContext ? `Additional context (use as opening hook): ${payload.extraContext!.trim()}` : '',
     hasPreloadedContext
       ? `Sender background notes (pick at most 1-2 relevant details):\n${payload.preloadedContext!.trim().slice(0, 3000)}`
       : '',
