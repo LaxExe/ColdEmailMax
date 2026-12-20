@@ -5,6 +5,7 @@ import {
   DraftStatus,
   EmailDraft,
   Page,
+  ResumeAttachment,
   SenderProfile,
   WorkspaceId,
 } from './types';
@@ -28,6 +29,7 @@ export function App() {
     storage.getDrafts(workspace)
   );
   const [presetDocs, setPresetDocs] = useState<ContextDoc[]>([]);
+  const [presetResume, setPresetResume] = useState<ResumeAttachment | null>(null);
   const [presetToggles, setPresetToggles] = useState<Record<string, boolean>>(
     () => storage.getPresetToggles(workspace)
   );
@@ -59,6 +61,7 @@ export function App() {
     loadLakshmanPreset().then((preset) => {
       if (cancelled) return;
       setPresetDocs(preset.documents);
+      setPresetResume(preset.resume);
       // Merge preset profile defaults only if the browser has no saved override
       if (!storage.hasSavedProfile(workspace) && preset.profile) {
         setProfile({
@@ -182,6 +185,7 @@ export function App() {
           <ComposePage
             workspace={workspace}
             profile={profile}
+            presetResume={presetResume}
             contextDocs={contextDocs}
             activeDraft={activeDraft}
             onToggleContextDoc={handleToggleContextDoc}

@@ -26,6 +26,14 @@ export interface ContextDoc {
   enabled: boolean;
 }
 
+export interface ResumeAttachment {
+  fileName: string;
+  content: string;
+  source: 'custom' | 'preset';
+  fileSize?: number;
+  pdfUrl?: string;
+}
+
 export interface EmailCandidate {
   email: string;
   pattern: string;
@@ -37,6 +45,7 @@ export interface EmailDraft {
   recipientName: string;
   recipientRole: string;
   recipientEmail: string;
+  recipientLinkedIn?: string;
   companyName: string;
   companyUrl: string;
   companyDomain: string;

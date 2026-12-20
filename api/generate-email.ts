@@ -13,6 +13,7 @@ interface GenerateEmailPayload {
   extraContext?: string;
   contextTrigger?: string | null;
   preloadedContext?: string;
+  resumeContext?: string;
   goal?: string;
   length?: 'ultra-short' | 'short';
 }
@@ -86,6 +87,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const hasExtraContext = Boolean(payload.extraContext?.trim());
   const hasPreloadedContext = Boolean(payload.preloadedContext?.trim());
+  const hasResumeContext = Boolean(payload.resumeContext?.trim());
 
   const systemPrompt = [
     'You write concise, natural cold emails that actually get replies.',
@@ -99,6 +101,9 @@ export async function POST(request: Request): Promise<Response> {
       : '- Keep it standard and minimal-context — do not invent specific open roles or fake observations.',
     hasPreloadedContext
       ? '- From the sender background notes, pick only 1-2 directly relevant details. Never dump a full bio or resume.'
+      : '',
+    hasResumeContext
+      ? '- From the sender resume notes, reference at most 1-2 directly relevant skills or experiences naturally. Never recite the resume.'
       : '',
     '- One clear, low-friction call to action.',
     '- Subject line: 2 to 5 words, lowercase or natural sentence case.',
@@ -119,6 +124,9 @@ export async function POST(request: Request): Promise<Response> {
     hasExtraContext ? `Additional context (use as opening hook): ${payload.extraContext!.trim()}` : '',
     hasPreloadedContext
       ? `Sender background notes (pick at most 1-2 relevant details):\n${payload.preloadedContext!.trim().slice(0, 3000)}`
+      : '',
+    hasResumeContext
+      ? `Sender resume highlights (reference at most 1-2 relevant points):\n${payload.resumeContext!.trim().slice(0, 4000)}`
       : '',
     `Goal: ${goalGuide}`,
   ]

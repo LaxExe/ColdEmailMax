@@ -1,7 +1,12 @@
-import { ContextDoc, SenderProfile, WorkspaceId } from '../types';
+import { ContextDoc, ResumeAttachment, SenderProfile, WorkspaceId } from '../types';
 
 interface PresetManifest {
   profile?: Partial<SenderProfile>;
+  resume?: {
+    title?: string;
+    file?: string;
+    pdfUrl?: string;
+  };
   documents?: Array<{
     id: string;
     title: string;
@@ -12,6 +17,7 @@ interface PresetManifest {
 
 export interface LoadedPreset {
   profile: Partial<SenderProfile>;
+  resume: ResumeAttachment | null;
   documents: ContextDoc[];
 }
 
@@ -34,37 +40,58 @@ export async function loadLakshmanPreset(): Promise<LoadedPreset> {
       cache: 'no-cache',
     });
     if (!manifestRes.ok) {
-      return { profile: {}, documents: [] };
+      return { profile: {}, resume: null, documents: [] };
     }
     const manifest = (await manifestRes.json()) as PresetManifest;
     const entries = Array.isArray(manifest.documents) ? manifest.documents : [];
 
-    const docs = await Promise.all(
-      entries.map(async (entry): Promise<ContextDoc | null> => {
+    const [docs, resume] = await Promise.all([
+      Promise.all(
+        entries.map(async (entry): Promise<ContextDoc | null> => {
+          try {
+            const docRes = await fetch(`${presetRoot}${entry.file}`, {
+              cache: 'no-cache',
+            });
+            if (!docRes.ok) return null;
+            const content = (await docRes.text()).trim();
+            return {
+              id: entry.id,
+              title: entry.title,
+              content,
+              source: 'preset',
+              enabled: Boolean(entry.enabledByDefault),
+            };
+          } catch {
+            return null;
+          }
+        })
+      ),
+      (async (): Promise<ResumeAttachment | null> => {
+        if (!manifest.resume?.file) return null;
         try {
-          const docRes = await fetch(`${presetRoot}${entry.file}`, {
+          const resumeRes = await fetch(`${presetRoot}${manifest.resume.file}`, {
             cache: 'no-cache',
           });
-          if (!docRes.ok) return null;
-          const content = (await docRes.text()).trim();
+          if (!resumeRes.ok) return null;
+          const content = (await resumeRes.text()).trim();
           return {
-            id: entry.id,
-            title: entry.title,
+            fileName: manifest.resume.title || manifest.resume.file,
             content,
             source: 'preset',
-            enabled: Boolean(entry.enabledByDefault),
+            pdfUrl: manifest.resume.pdfUrl?.trim() || undefined,
           };
         } catch {
           return null;
         }
-      })
-    );
+      })(),
+    ]);
 
     return {
       profile: manifest.profile || {},
+      resume,
       documents: docs.filter((doc): doc is ContextDoc => doc !== null),
     };
   } catch {
-    return { profile: {}, documents: [] };
+    return { profile: {}, resume: null, documents: [] };
   }
 }

@@ -4,6 +4,11 @@
     "intro": "",
     "link": ""
   },
+  "resume": {
+    "title": "Preloaded Resume",
+    "file": "resume.md",
+    "pdfUrl": ""
+  },
   "documents": [
     {
       "id": "about",

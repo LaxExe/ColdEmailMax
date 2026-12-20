@@ -44,6 +44,7 @@ export interface GenerateEmailInput {
   extraContext?: string;
   contextTrigger?: ContextTrigger;
   preloadedContext?: string;
+  resumeContext?: string;
   goal: EmailGoal;
   length: EmailLength;
 }
@@ -217,6 +218,91 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
     : `Hi ${firstName},\n\n${opener}\n\n${introSentence}\n\n${ask}\n\nThanks,\n${senderName}${linkLine}`;
 
   return { subject, body };
+}
+
+export interface LinkedInLookupResult {
+  enriched: boolean;
+  fullName: string;
+  role?: string;
+  companyName?: string;
+  companyUrl?: string;
+  companyDomain?: string;
+  email?: string;
+  provider?: string;
+  notice?: string;
+}
+
+export function parseNameFromLinkedInUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let slug = '';
+  try {
+    const parsed = new URL(candidate);
+    if (!/(^|\.)linkedin\.com$/i.test(parsed.hostname)) return '';
+    const match = parsed.pathname.match(/^\/in\/([^/?#]+)/i);
+    if (!match?.[1]) return '';
+    slug = decodeURIComponent(match[1]);
+  } catch {
+    return '';
+  }
+
+  const cleaned = slug
+    .replace(/-[0-9a-f]{6,}$/i, '')
+    .replace(/-\d{3,}$/g, '');
+  const parts = cleaned
+    .split(/[-_]+/)
+    .map((part) => part.replace(/[^a-zA-Z]/g, ''))
+    .filter(Boolean);
+  if (parts.length > 2 && /\d/.test(slug.split('-').pop() || '')) {
+    parts.pop();
+  }
+  return parts
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+export async function lookupLinkedInProfile(
+  url: string,
+  workspace: WorkspaceId = 'default'
+): Promise<LinkedInLookupResult> {
+  const fallbackName = parseNameFromLinkedInUrl(url);
+  if (!fallbackName) {
+    throw new Error('Enter a valid LinkedIn profile URL (linkedin.com/in/...).');
+  }
+
+  const baseUrl = getBaseUrl(undefined, workspace);
+  if (!baseUrl) {
+    return {
+      enriched: false,
+      fullName: fallbackName,
+      notice:
+        'Filled name from LinkedIn URL. Connect backend with APOLLO_API_KEY or PDL_API_KEY for full company & email lookup.',
+    };
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}/api/linkedin-lookup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `LinkedIn lookup failed (HTTP ${res.status})`);
+    }
+    return (await res.json()) as LinkedInLookupResult;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('valid LinkedIn')) {
+      throw err;
+    }
+    return {
+      enriched: false,
+      fullName: fallbackName,
+      notice:
+        'Could not reach enrichment API — filled name from LinkedIn URL.',
+    };
+  }
 }
 
 export async function generateColdEmail(
