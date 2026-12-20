@@ -1,5 +1,7 @@
 export type Page = 'compose' | 'history' | 'guide' | 'settings';
 
+export type WorkspaceId = 'default' | 'lakshman';
+
 export type EmailLength = 'ultra-short' | 'short';
 
 export type EmailGoal = 'chat' | 'feedback' | 'role' | 'partnership' | 'custom';
@@ -12,6 +14,14 @@ export interface SenderProfile {
   name: string;
   intro: string;
   link: string;
+}
+
+export interface ContextDoc {
+  id: string;
+  title: string;
+  content: string;
+  source: 'preset' | 'local';
+  enabled: boolean;
 }
 
 export interface EmailCandidate {
@@ -33,6 +43,7 @@ export interface EmailDraft {
   length: EmailLength;
   subject: string;
   body: string;
+  extraContext?: string;
   status: DraftStatus;
   mode: GenerationMode;
   createdAt: string;

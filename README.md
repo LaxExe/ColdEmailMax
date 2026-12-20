@@ -21,6 +21,19 @@ Build for production:
 npm run build
 ```
 
+## Voice input
+
+Click **Speak** under **Voice / role context** on the Compose page to dictate the gist of the email (for example, an open role you spotted or a specific angle). Uses the browser Web Speech API (`SpeechRecognition`). If left blank, email generation sticks to the standard minimal-context approach.
+
+## Personal workspace (`/lakshman`)
+
+- Default route (`/`): uses isolated browser `localStorage` for anyone visiting.
+- Personal route (`/lakshman`): uses its own isolated `localStorage` namespace **and** automatically loads preset context documents from `public/presets/lakshman/`:
+  - `manifest.json` — default profile info and list of preset docs
+  - `about.md`, `projects.md`, `goals.md` — toggleable background documents
+
+Edit those files in the repo to update the preloaded context across all devices automatically. You can also add quick browser-only notes directly inside the UI under **Preloaded context → Add**.
+
 ## Connecting server-side AI keys
 
 GitHub Pages only hosts static files, so secret AI API keys must **never** be placed in `VITE_*` variables or frontend code.

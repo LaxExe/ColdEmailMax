@@ -1,14 +1,14 @@
-import { EmailDraft, SenderProfile } from '../types';
-
-const PROFILE_KEY = 'cold-email-max:profile:v1';
-const DRAFTS_KEY = 'cold-email-max:drafts:v1';
-const API_URL_KEY = 'cold-email-max:api-url:v1';
+import { ContextDoc, EmailDraft, SenderProfile, WorkspaceId } from '../types';
 
 const DEFAULT_PROFILE: SenderProfile = {
   name: '',
   intro: '',
   link: '',
 };
+
+function keyFor(workspace: WorkspaceId, name: string): string {
+  return `cold-email-max:${workspace}:${name}:v1`;
+}
 
 function safeRead<T>(key: string, fallback: T): T {
   try {
@@ -29,8 +29,8 @@ function safeWrite(key: string, value: unknown): void {
 }
 
 export const storage = {
-  getProfile(): SenderProfile {
-    const data = safeRead<Partial<SenderProfile>>(PROFILE_KEY, DEFAULT_PROFILE);
+  getProfile(workspace: WorkspaceId = 'default'): SenderProfile {
+    const data = safeRead<Partial<SenderProfile>>(keyFor(workspace, 'profile'), DEFAULT_PROFILE);
     return {
       name: typeof data.name === 'string' ? data.name : '',
       intro: typeof data.intro === 'string' ? data.intro : '',
@@ -38,69 +38,96 @@ export const storage = {
     };
   },
 
-  saveProfile(profile: SenderProfile): void {
-    safeWrite(PROFILE_KEY, profile);
+  hasSavedProfile(workspace: WorkspaceId = 'default'): boolean {
+    try {
+      return window.localStorage.getItem(keyFor(workspace, 'profile')) !== null;
+    } catch {
+      return false;
+    }
   },
 
-  getDrafts(): EmailDraft[] {
-    const list = safeRead<EmailDraft[]>(DRAFTS_KEY, []);
+  saveProfile(profile: SenderProfile, workspace: WorkspaceId = 'default'): void {
+    safeWrite(keyFor(workspace, 'profile'), profile);
+  },
+
+  getDrafts(workspace: WorkspaceId = 'default'): EmailDraft[] {
+    const list = safeRead<EmailDraft[]>(keyFor(workspace, 'drafts'), []);
     return Array.isArray(list) ? list : [];
   },
 
-  saveDrafts(drafts: EmailDraft[]): void {
-    safeWrite(DRAFTS_KEY, drafts);
+  saveDrafts(drafts: EmailDraft[], workspace: WorkspaceId = 'default'): void {
+    safeWrite(keyFor(workspace, 'drafts'), drafts);
   },
 
-  upsertDraft(draft: EmailDraft): EmailDraft[] {
-    const current = storage.getDrafts();
+  upsertDraft(draft: EmailDraft, workspace: WorkspaceId = 'default'): EmailDraft[] {
+    const current = storage.getDrafts(workspace);
     const index = current.findIndex((item) => item.id === draft.id);
     const updated =
       index >= 0
         ? current.map((item) => (item.id === draft.id ? draft : item))
         : [draft, ...current];
-    storage.saveDrafts(updated);
+    storage.saveDrafts(updated, workspace);
     return updated;
   },
 
-  deleteDraft(id: string): EmailDraft[] {
-    const updated = storage.getDrafts().filter((item) => item.id !== id);
-    storage.saveDrafts(updated);
+  deleteDraft(id: string, workspace: WorkspaceId = 'default'): EmailDraft[] {
+    const updated = storage.getDrafts(workspace).filter((item) => item.id !== id);
+    storage.saveDrafts(updated, workspace);
     return updated;
   },
 
-  getApiUrlOverride(): string {
+  getLocalContextDocs(workspace: WorkspaceId = 'default'): ContextDoc[] {
+    const list = safeRead<ContextDoc[]>(keyFor(workspace, 'local-context'), []);
+    return Array.isArray(list) ? list : [];
+  },
+
+  saveLocalContextDocs(workspace: WorkspaceId, docs: ContextDoc[]): void {
+    safeWrite(keyFor(workspace, 'local-context'), docs);
+  },
+
+  getPresetToggles(workspace: WorkspaceId = 'default'): Record<string, boolean> {
+    return safeRead<Record<string, boolean>>(keyFor(workspace, 'preset-toggles'), {});
+  },
+
+  savePresetToggles(workspace: WorkspaceId, toggles: Record<string, boolean>): void {
+    safeWrite(keyFor(workspace, 'preset-toggles'), toggles);
+  },
+
+  getApiUrlOverride(workspace: WorkspaceId = 'default'): string {
     try {
-      return (window.localStorage.getItem(API_URL_KEY) || '').trim();
+      return (window.localStorage.getItem(keyFor(workspace, 'api-url')) || '').trim();
     } catch {
       return '';
     }
   },
 
-  saveApiUrlOverride(url: string): void {
+  saveApiUrlOverride(url: string, workspace: WorkspaceId = 'default'): void {
     try {
       const cleaned = url.trim().replace(/\/+$/, '');
       if (cleaned) {
-        window.localStorage.setItem(API_URL_KEY, cleaned);
+        window.localStorage.setItem(keyFor(workspace, 'api-url'), cleaned);
       } else {
-        window.localStorage.removeItem(API_URL_KEY);
+        window.localStorage.removeItem(keyFor(workspace, 'api-url'));
       }
     } catch {
       // Ignore storage errors
     }
   },
 
-  getEffectiveApiBaseUrl(): string {
-    const override = storage.getApiUrlOverride();
+  getEffectiveApiBaseUrl(workspace: WorkspaceId = 'default'): string {
+    const override = storage.getApiUrlOverride(workspace);
     if (override) return override;
     const envUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
     return envUrl.replace(/\/+$/, '');
   },
 
-  clearAll(): void {
+  clearAll(workspace: WorkspaceId = 'default'): void {
     try {
-      window.localStorage.removeItem(PROFILE_KEY);
-      window.localStorage.removeItem(DRAFTS_KEY);
-      window.localStorage.removeItem(API_URL_KEY);
+      window.localStorage.removeItem(keyFor(workspace, 'profile'));
+      window.localStorage.removeItem(keyFor(workspace, 'drafts'));
+      window.localStorage.removeItem(keyFor(workspace, 'api-url'));
+      window.localStorage.removeItem(keyFor(workspace, 'local-context'));
+      window.localStorage.removeItem(keyFor(workspace, 'preset-toggles'));
     } catch {
       // Ignore storage errors
     }

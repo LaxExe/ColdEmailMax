@@ -1,5 +1,5 @@
 import React from 'react';
-import { Page, ApiHealth } from '../types';
+import { Page, ApiHealth, WorkspaceId } from '../types';
 import { Send, Clock, BookOpen, Settings } from 'lucide-react';
 
 interface NavigationProps {
@@ -7,6 +7,7 @@ interface NavigationProps {
   onNavigate: (page: Page) => void;
   draftsCount: number;
   apiHealth: ApiHealth | null;
+  workspace: WorkspaceId;
 }
 
 export const Navigation: React.FC<NavigationProps> = ({
@@ -14,6 +15,7 @@ export const Navigation: React.FC<NavigationProps> = ({
   onNavigate,
   draftsCount,
   apiHealth,
+  workspace,
 }) => {
   const tabs: Array<{
     id: Page;
@@ -89,6 +91,11 @@ export const Navigation: React.FC<NavigationProps> = ({
 
           {/* Status & Settings */}
           <div className="flex items-center gap-2 text-xs">
+            {workspace === 'lakshman' && (
+              <span className="hidden sm:inline-flex items-center px-2 py-1 rounded-md bg-subtle border border-line text-[11px] font-mono font-medium text-neutral-800">
+                @lakshman
+              </span>
+            )}
             <button
               onClick={() => onNavigate('settings')}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-line shadow-2xs hover:bg-subtle transition-colors"

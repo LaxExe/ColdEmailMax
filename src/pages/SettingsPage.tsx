@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ApiHealth, SenderProfile } from '../types';
+import { ApiHealth, SenderProfile, WorkspaceId } from '../types';
 import { checkApiHealth } from '../services/api';
 import { storage } from '../services/storage';
 import { Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface SettingsPageProps {
+  workspace: WorkspaceId;
   profile: SenderProfile;
   apiHealth: ApiHealth | null;
   draftsCount: number;
@@ -17,6 +18,7 @@ interface SettingsPageProps {
 const CONFIRM_WORD = 'delete';
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
+  workspace,
   profile,
   apiHealth,
   draftsCount,
@@ -29,7 +31,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [intro, setIntro] = useState(profile.intro);
   const [link, setLink] = useState(profile.link);
 
-  const [apiUrl, setApiUrl] = useState(() => storage.getApiUrlOverride());
+  const [apiUrl, setApiUrl] = useState(() => storage.getApiUrlOverride(workspace));
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
@@ -52,7 +54,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const handleSaveAndTestApi = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = apiUrl.trim().replace(/\/+$/, '');
-    storage.saveApiUrlOverride(cleaned);
+    storage.saveApiUrlOverride(cleaned, workspace);
 
     if (!cleaned) {
       setTestResult({ ok: true, message: 'Cleared — using template mode.' });
@@ -63,7 +65,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setTesting(true);
     setTestResult(null);
     try {
-      const health = await checkApiHealth(cleaned);
+      const health = await checkApiHealth(cleaned, workspace);
       onApiUrlChanged(health);
       if (health?.ok && health.configured) {
         setTestResult({

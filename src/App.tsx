@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ApiHealth,
+  ContextDoc,
   DraftStatus,
   EmailDraft,
   Page,
   SenderProfile,
+  WorkspaceId,
 } from './types';
 import { Navigation } from './components/Navigation';
 import { ComposePage } from './pages/ComposePage';
@@ -13,14 +15,25 @@ import { GuidePage } from './pages/GuidePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { storage } from './services/storage';
 import { checkApiHealth } from './services/api';
+import { detectWorkspace, loadLakshmanPreset } from './services/workspace';
 import { CheckCircle2 } from 'lucide-react';
 
 export function App() {
+  const workspace: WorkspaceId = useMemo(() => detectWorkspace(), []);
   const [currentPage, setCurrentPage] = useState<Page>('compose');
   const [profile, setProfile] = useState<SenderProfile>(() =>
-    storage.getProfile()
+    storage.getProfile(workspace)
   );
-  const [drafts, setDrafts] = useState<EmailDraft[]>(() => storage.getDrafts());
+  const [drafts, setDrafts] = useState<EmailDraft[]>(() =>
+    storage.getDrafts(workspace)
+  );
+  const [presetDocs, setPresetDocs] = useState<ContextDoc[]>([]);
+  const [presetToggles, setPresetToggles] = useState<Record<string, boolean>>(
+    () => storage.getPresetToggles(workspace)
+  );
+  const [localContextDocs, setLocalContextDocs] = useState<ContextDoc[]>(() =>
+    storage.getLocalContextDocs(workspace)
+  );
   const [activeDraft, setActiveDraft] = useState<EmailDraft | null>(null);
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -33,20 +46,90 @@ export function App() {
   };
 
   useEffect(() => {
-    const baseUrl = storage.getEffectiveApiBaseUrl();
+    const baseUrl = storage.getEffectiveApiBaseUrl(workspace);
     if (!baseUrl) return;
-    checkApiHealth(baseUrl)
+    checkApiHealth(baseUrl, workspace)
       .then((health) => setApiHealth(health))
       .catch(() => setApiHealth(null));
-  }, []);
+  }, [workspace]);
+
+  useEffect(() => {
+    if (workspace !== 'lakshman') return;
+    let cancelled = false;
+    loadLakshmanPreset().then((preset) => {
+      if (cancelled) return;
+      setPresetDocs(preset.documents);
+      // Merge preset profile defaults only if the browser has no saved override
+      if (!storage.hasSavedProfile(workspace) && preset.profile) {
+        setProfile({
+          name: preset.profile.name || '',
+          intro: preset.profile.intro || '',
+          link: preset.profile.link || '',
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace]);
+
+  const contextDocs: ContextDoc[] = useMemo(() => {
+    const mergedPresets = presetDocs.map((doc) => ({
+      ...doc,
+      enabled:
+        presetToggles[doc.id] !== undefined ? presetToggles[doc.id] : doc.enabled,
+    }));
+    return [...mergedPresets, ...localContextDocs];
+  }, [presetDocs, presetToggles, localContextDocs]);
+
+  const handleToggleContextDoc = (id: string) => {
+    const isPreset = presetDocs.some((doc) => doc.id === id);
+    if (isPreset) {
+      const target = contextDocs.find((doc) => doc.id === id);
+      const next = {
+        ...presetToggles,
+        [id]: target ? !target.enabled : true,
+      };
+      setPresetToggles(next);
+      storage.savePresetToggles(workspace, next);
+      return;
+    }
+    const nextLocal = localContextDocs.map((doc) =>
+      doc.id === id ? { ...doc, enabled: !doc.enabled } : doc
+    );
+    setLocalContextDocs(nextLocal);
+    storage.saveLocalContextDocs(workspace, nextLocal);
+  };
+
+  const handleAddLocalContextDoc = (title: string, content: string) => {
+    const next: ContextDoc[] = [
+      ...localContextDocs,
+      {
+        id: `local-${Date.now()}`,
+        title,
+        content,
+        source: 'local',
+        enabled: true,
+      },
+    ];
+    setLocalContextDocs(next);
+    storage.saveLocalContextDocs(workspace, next);
+    showNotice('Saved local context note.');
+  };
+
+  const handleDeleteLocalContextDoc = (id: string) => {
+    const next = localContextDocs.filter((doc) => doc.id !== id);
+    setLocalContextDocs(next);
+    storage.saveLocalContextDocs(workspace, next);
+  };
 
   const handleSaveProfile = (next: SenderProfile) => {
-    storage.saveProfile(next);
+    storage.saveProfile(next, workspace);
     setProfile(next);
   };
 
   const handleSaveDraft = (draft: EmailDraft) => {
-    const updated = storage.upsertDraft(draft);
+    const updated = storage.upsertDraft(draft, workspace);
     setDrafts(updated);
     setActiveDraft(draft);
   };
@@ -64,20 +147,22 @@ export function App() {
       status,
       updatedAt: new Date().toISOString(),
     };
-    setDrafts(storage.upsertDraft(updatedDraft));
+    setDrafts(storage.upsertDraft(updatedDraft, workspace));
   };
 
   const handleDeleteDraft = (id: string) => {
-    setDrafts(storage.deleteDraft(id));
+    setDrafts(storage.deleteDraft(id, workspace));
     if (activeDraft?.id === id) {
       setActiveDraft(null);
     }
   };
 
   const handleClearAll = () => {
-    storage.clearAll();
+    storage.clearAll(workspace);
     setProfile({ name: '', intro: '', link: '' });
     setDrafts([]);
+    setLocalContextDocs([]);
+    setPresetToggles({});
     setActiveDraft(null);
     setApiHealth(null);
   };
@@ -89,13 +174,19 @@ export function App() {
         onNavigate={setCurrentPage}
         draftsCount={drafts.length}
         apiHealth={apiHealth}
+        workspace={workspace}
       />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-28 sm:pb-8">
         {currentPage === 'compose' && (
           <ComposePage
+            workspace={workspace}
             profile={profile}
+            contextDocs={contextDocs}
             activeDraft={activeDraft}
+            onToggleContextDoc={handleToggleContextDoc}
+            onAddLocalContextDoc={handleAddLocalContextDoc}
+            onDeleteLocalContextDoc={handleDeleteLocalContextDoc}
             onSaveDraft={handleSaveDraft}
             onClearActiveDraft={() => setActiveDraft(null)}
             onNotify={showNotice}
@@ -116,6 +207,7 @@ export function App() {
 
         {currentPage === 'settings' && (
           <SettingsPage
+            workspace={workspace}
             profile={profile}
             apiHealth={apiHealth}
             draftsCount={drafts.length}
@@ -142,7 +234,9 @@ export function App() {
             </span>
             <span>•</span>
             <span className="font-mono text-[11px] text-neutral-500">
-              No login • Client-free keys
+              {workspace === 'lakshman'
+                ? 'Workspace: /lakshman'
+                : 'No login • Client-free keys'}
             </span>
           </div>
           <div className="flex items-center gap-4 flex-wrap justify-center">

@@ -4,6 +4,7 @@ import {
   EmailGoal,
   EmailLength,
   GenerationMode,
+  WorkspaceId,
 } from '../types';
 import {
   extractDomain,
@@ -39,6 +40,8 @@ export interface GenerateEmailInput {
   senderName: string;
   senderIntro: string;
   senderLink: string;
+  extraContext?: string;
+  preloadedContext?: string;
   goal: EmailGoal;
   length: EmailLength;
 }
@@ -50,13 +53,16 @@ export interface GenerateEmailResult {
   notice?: string;
 }
 
-function getBaseUrl(override?: string): string {
-  const raw = override !== undefined ? override : storage.getEffectiveApiBaseUrl();
+function getBaseUrl(override?: string, workspace: WorkspaceId = 'default'): string {
+  const raw = override !== undefined ? override : storage.getEffectiveApiBaseUrl(workspace);
   return raw.trim().replace(/\/+$/, '');
 }
 
-export async function checkApiHealth(apiBaseOverride?: string): Promise<ApiHealth | null> {
-  const baseUrl = getBaseUrl(apiBaseOverride);
+export async function checkApiHealth(
+  apiBaseOverride?: string,
+  workspace: WorkspaceId = 'default'
+): Promise<ApiHealth | null> {
+  const baseUrl = getBaseUrl(apiBaseOverride, workspace);
   if (!baseUrl) return null;
 
   const res = await fetch(`${baseUrl}/api/health`, { method: 'GET' });
@@ -66,7 +72,10 @@ export async function checkApiHealth(apiBaseOverride?: string): Promise<ApiHealt
   return (await res.json()) as ApiHealth;
 }
 
-export async function fetchCompanyBlurb(url: string): Promise<CompanyInfoResult> {
+export async function fetchCompanyBlurb(
+  url: string,
+  workspace: WorkspaceId = 'default'
+): Promise<CompanyInfoResult> {
   const domain = extractDomain(url);
   const guessedName = guessCompanyNameFromDomain(domain);
   const normalizedUrl = url.trim()
@@ -75,7 +84,7 @@ export async function fetchCompanyBlurb(url: string): Promise<CompanyInfoResult>
       : `https://${url.trim()}`
     : '';
 
-  const baseUrl = getBaseUrl();
+  const baseUrl = getBaseUrl(undefined, workspace);
   if (!baseUrl) {
     return {
       companyName: guessedName || 'Company',
@@ -114,11 +123,12 @@ export async function fetchCompanyBlurb(url: string): Promise<CompanyInfoResult>
 
 export async function findEmailCandidates(
   fullName: string,
-  urlOrDomain: string
+  urlOrDomain: string,
+  workspace: WorkspaceId = 'default'
 ): Promise<FindEmailResult> {
   const domain = extractDomain(urlOrDomain);
   const localCandidates = generateEmailCandidates(fullName, domain);
-  const baseUrl = getBaseUrl();
+  const baseUrl = getBaseUrl(undefined, workspace);
 
   if (!baseUrl || !domain) {
     return {
@@ -168,9 +178,11 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
     ? `Came across ${company} recently — ${blurb.charAt(0).toLowerCase() + blurb.slice(1)}.`
     : `Came across ${company} recently and wanted to reach out briefly.`;
 
+  const extra = (input.extraContext || '').trim().replace(/\.$/, '');
   const introSentence = intro
     ? `${intro}.`
     : `I'm reaching out because what you're building overlaps with what I'm focused on.`;
+  const contextLine = extra ? `${extra}.` : '';
 
   const subjectByGoal: Record<EmailGoal, string> = {
     chat: `quick question re: ${company.toLowerCase()}`,
@@ -191,17 +203,22 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
   const subject = subjectByGoal[input.goal];
   const ask = askByGoal[input.goal];
 
+  const middleBlock = contextLine
+    ? `${introSentence} ${contextLine}`
+    : introSentence;
+
   const body = isUltraShort
-    ? `Hi ${firstName},\n\n${opener} ${introSentence}\n\n${ask}\n\nBest,\n${senderName}${linkLine}`
-    : `Hi ${firstName},\n\n${opener}\n\n${introSentence}\n\n${ask}\n\nThanks,\n${senderName}${linkLine}`;
+    ? `Hi ${firstName},\n\n${opener} ${middleBlock}\n\n${ask}\n\nBest,\n${senderName}${linkLine}`
+    : `Hi ${firstName},\n\n${opener}\n\n${middleBlock}\n\n${ask}\n\nThanks,\n${senderName}${linkLine}`;
 
   return { subject, body };
 }
 
 export async function generateColdEmail(
-  input: GenerateEmailInput
+  input: GenerateEmailInput,
+  workspace: WorkspaceId = 'default'
 ): Promise<GenerateEmailResult> {
-  const baseUrl = getBaseUrl();
+  const baseUrl = getBaseUrl(undefined, workspace);
 
   if (baseUrl) {
     try {

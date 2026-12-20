@@ -1,0 +1,27 @@
+{
+  "profile": {
+    "name": "Lakshman",
+    "intro": "",
+    "link": ""
+  },
+  "documents": [
+    {
+      "id": "about",
+      "title": "About & Background",
+      "file": "about.md",
+      "enabledByDefault": true
+    },
+    {
+      "id": "projects",
+      "title": "Projects & Experience",
+      "file": "projects.md",
+      "enabledByDefault": true
+    },
+    {
+      "id": "goals",
+      "title": "Outreach Goals",
+      "file": "goals.md",
+      "enabledByDefault": false
+    }
+  ]
+}

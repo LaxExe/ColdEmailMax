@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ContextDoc,
   EmailCandidate,
   EmailDraft,
   EmailGoal,
   EmailLength,
   GenerationMode,
   SenderProfile,
+  WorkspaceId,
 } from '../types';
 import {
   fetchCompanyBlurb,
@@ -17,6 +19,7 @@ import {
   extractDomain,
   guessCompanyNameFromDomain,
 } from '../services/emailPatterns';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import {
   Search,
   Globe,
@@ -29,11 +32,22 @@ import {
   RefreshCw,
   Loader2,
   RotateCcw,
+  Mic,
+  Square,
+  Plus,
+  Trash2,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 interface ComposePageProps {
+  workspace: WorkspaceId;
   profile: SenderProfile;
+  contextDocs: ContextDoc[];
   activeDraft: EmailDraft | null;
+  onToggleContextDoc: (id: string) => void;
+  onAddLocalContextDoc: (title: string, content: string) => void;
+  onDeleteLocalContextDoc: (id: string) => void;
   onSaveDraft: (draft: EmailDraft) => void;
   onClearActiveDraft: () => void;
   onNotify: (message: string) => void;
@@ -53,8 +67,13 @@ const LENGTHS: Array<{ id: EmailLength; label: string }> = [
 ];
 
 export const ComposePage: React.FC<ComposePageProps> = ({
+  workspace,
   profile,
+  contextDocs,
   activeDraft,
+  onToggleContextDoc,
+  onAddLocalContextDoc,
+  onDeleteLocalContextDoc,
   onSaveDraft,
   onClearActiveDraft,
   onNotify,
@@ -68,8 +87,23 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const [companyBlurb, setCompanyBlurb] = useState('');
   const [senderName, setSenderName] = useState(profile.name);
   const [senderIntro, setSenderIntro] = useState(profile.intro);
+  const [extraContext, setExtraContext] = useState('');
   const [goal, setGoal] = useState<EmailGoal>('chat');
   const [length, setLength] = useState<EmailLength>('ultra-short');
+
+  const [expandedDocIds, setExpandedDocIds] = useState<Record<string, boolean>>({});
+  const [addingContext, setAddingContext] = useState(false);
+  const [newDocTitle, setNewDocTitle] = useState('');
+  const [newDocContent, setNewDocContent] = useState('');
+
+  const handleVoiceChunk = useCallback((chunk: string) => {
+    setExtraContext((prev) => {
+      const base = prev.trim();
+      return base ? `${base} ${chunk}` : chunk;
+    });
+  }, []);
+
+  const voice = useVoiceInput({ onTranscript: handleVoiceChunk });
 
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
@@ -102,6 +136,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     setLength(activeDraft.length);
     setSubject(activeDraft.subject);
     setBody(activeDraft.body);
+    setExtraContext(activeDraft.extraContext || '');
     setMode(activeDraft.mode);
     setCandidates([]);
     setShowCandidates(false);
@@ -119,7 +154,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     }
     setIsFinding(true);
     try {
-      const result = await findEmailCandidates(recipientName, companyUrl);
+      const result = await findEmailCandidates(recipientName, companyUrl, workspace);
       setCandidates(result.candidates);
       setMxStatus(result.hasMx);
       setShowCandidates(true);
@@ -138,7 +173,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     }
     setIsScanning(true);
     try {
-      const info = await fetchCompanyBlurb(companyUrl);
+      const info = await fetchCompanyBlurb(companyUrl, workspace);
       setCompanyName(info.companyName);
       setCompanyBlurb(info.blurb);
       onNotify(
@@ -164,19 +199,32 @@ export const ComposePage: React.FC<ComposePageProps> = ({
         setCompanyName(resolvedCompany);
       }
 
-      const result = await generateColdEmail({
-        recipientName,
-        recipientRole,
-        recipientEmail,
-        companyName: resolvedCompany,
-        companyUrl,
-        companyBlurb,
-        senderName,
-        senderIntro,
-        senderLink: profile.link,
-        goal,
-        length,
-      });
+      const activePreloaded =
+        workspace === 'lakshman'
+          ? contextDocs
+              .filter((doc) => doc.enabled && doc.content.trim())
+              .map((doc) => `### ${doc.title}\n${doc.content.trim()}`)
+              .join('\n\n')
+          : '';
+
+      const result = await generateColdEmail(
+        {
+          recipientName,
+          recipientRole,
+          recipientEmail,
+          companyName: resolvedCompany,
+          companyUrl,
+          companyBlurb,
+          senderName,
+          senderIntro,
+          senderLink: profile.link,
+          extraContext: extraContext.trim() || undefined,
+          preloadedContext: activePreloaded || undefined,
+          goal,
+          length,
+        },
+        workspace
+      );
 
       setSubject(result.subject);
       setBody(result.body);
@@ -224,6 +272,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       length,
       subject: subject.trim(),
       body,
+      extraContext: extraContext.trim() || undefined,
       status: activeDraft?.id === id ? activeDraft.status : 'draft',
       mode,
       createdAt: activeDraft?.id === id ? activeDraft.createdAt : now,
@@ -244,6 +293,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     setCompanyBlurb('');
     setSubject('');
     setBody('');
+    setExtraContext('');
     setCandidates([]);
     setShowCandidates(false);
     setMxStatus(null);
@@ -475,6 +525,73 @@ export const ComposePage: React.FC<ComposePageProps> = ({
             </div>
 
             <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="extra-context" className="text-[11px] font-medium text-neutral-600">
+                  Voice / role context
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {extraContext.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setExtraContext('')}
+                      className="text-[11px] font-mono text-neutral-400 hover:text-neutral-900 px-1.5 py-0.5 transition-colors"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={voice.toggle}
+                    disabled={!voice.isSupported}
+                    title={
+                      voice.isSupported
+                        ? voice.isListening
+                          ? 'Stop recording'
+                          : 'Speak the gist of your email'
+                        : 'Voice input is not supported in this browser'
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                      voice.isListening
+                        ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                        : 'bg-white text-neutral-700 border-line hover:bg-subtle hover:text-neutral-900'
+                    }`}
+                  >
+                    {voice.isListening ? (
+                      <>
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-3 h-3" />
+                        <span>Speak</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+              <textarea
+                id="extra-context"
+                rows={2}
+                value={extraContext}
+                onChange={(e) => setExtraContext(e.target.value)}
+                placeholder="Optional: say or paste the open role or gist of what you want to mention."
+                className={`${inputClass} resize-none`}
+              />
+              {voice.isListening && voice.interimTranscript && (
+                <p className="mt-1 text-[11px] font-mono text-neutral-500 italic truncate">
+                  {voice.interimTranscript}
+                </p>
+              )}
+              {voice.error && (
+                <p className="mt-1 text-[11px] font-mono text-red-600">
+                  {voice.error}
+                </p>
+              )}
+            </div>
+
+            <div>
               <span className={labelClass}>Goal</span>
               <div className="flex flex-wrap gap-1.5">
                 {GOALS.map((item) => {
@@ -520,6 +637,147 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Preloaded Context (/lakshman workspace only) */}
+          {workspace === 'lakshman' && (
+            <div className="p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                    Preloaded context
+                  </span>
+                  <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-full bg-neutral-100 border border-line text-neutral-700">
+                    {contextDocs.filter((d) => d.enabled).length}/{contextDocs.length} active
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAddingContext((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-neutral-700 bg-white hover:bg-subtle border border-line rounded-md transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {addingContext && (
+                <div className="p-2.5 bg-subtle border border-line rounded-md space-y-2">
+                  <input
+                    type="text"
+                    value={newDocTitle}
+                    onChange={(e) => setNewDocTitle(e.target.value)}
+                    placeholder="Note title (e.g. Resume highlight)"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-md focus:outline-none focus:border-neutral-900"
+                  />
+                  <textarea
+                    rows={3}
+                    value={newDocContent}
+                    onChange={(e) => setNewDocContent(e.target.value)}
+                    placeholder="Short background note saved in this browser..."
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-md focus:outline-none focus:border-neutral-900 resize-none"
+                  />
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingContext(false);
+                        setNewDocTitle('');
+                        setNewDocContent('');
+                      }}
+                      className="px-2 py-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newDocTitle.trim() || !newDocContent.trim()) return;
+                        onAddLocalContextDoc(newDocTitle.trim(), newDocContent.trim());
+                        setAddingContext(false);
+                        setNewDocTitle('');
+                        setNewDocContent('');
+                      }}
+                      disabled={!newDocTitle.trim() || !newDocContent.trim()}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md disabled:opacity-40"
+                    >
+                      Save note
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {contextDocs.length === 0 ? (
+                <div className="text-[11px] font-mono text-neutral-400">
+                  No preset docs loaded.
+                </div>
+              ) : (
+                <div className="border border-line rounded-md divide-y divide-line">
+                  {contextDocs.map((doc) => {
+                    const expanded = Boolean(expandedDocIds[doc.id]);
+                    return (
+                      <div key={doc.id} className="bg-white">
+                        <div className="px-2.5 py-2 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={doc.enabled}
+                              onChange={() => onToggleContextDoc(doc.id)}
+                              className="w-3.5 h-3.5 rounded border-line accent-neutral-900 flex-shrink-0 cursor-pointer"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedDocIds((prev) => ({
+                                  ...prev,
+                                  [doc.id]: !prev[doc.id],
+                                }))
+                              }
+                              className="flex items-center gap-1 min-w-0 text-left"
+                            >
+                              {expanded ? (
+                                <ChevronDown className="w-3 h-3 text-neutral-400 flex-shrink-0" />
+                              ) : (
+                                <ChevronRight className="w-3 h-3 text-neutral-400 flex-shrink-0" />
+                              )}
+                              <span className="text-xs font-medium text-neutral-900 truncate">
+                                {doc.title}
+                              </span>
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <span
+                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                                doc.source === 'preset'
+                                  ? 'bg-subtle text-neutral-600 border-line'
+                                  : 'bg-white text-neutral-500 border-line'
+                              }`}
+                            >
+                              {doc.source === 'preset' ? 'Preset' : 'Local'}
+                            </span>
+                            {doc.source === 'local' && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteLocalContextDoc(doc.id)}
+                                className="p-0.5 text-neutral-400 hover:text-red-600 transition-colors"
+                                title="Delete local note"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {expanded && (
+                          <div className="px-3 pb-2.5 pt-1 border-t border-line/60 bg-subtle/50 text-[11px] font-mono text-neutral-600 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
+                            {doc.content || '(empty)'}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Primary Action */}
           <div className="p-4">

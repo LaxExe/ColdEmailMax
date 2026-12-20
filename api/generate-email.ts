@@ -10,6 +10,8 @@ interface GenerateEmailPayload {
   companyBlurb?: string;
   senderName?: string;
   senderIntro?: string;
+  extraContext?: string;
+  preloadedContext?: string;
   goal?: string;
   length?: 'ultra-short' | 'short';
 }
@@ -81,6 +83,9 @@ export async function POST(request: Request): Promise<Response> {
   const maxWords = isUltraShort ? 70 : 110;
   const goalGuide = GOAL_INSTRUCTIONS[payload.goal || 'chat'] || GOAL_INSTRUCTIONS.chat;
 
+  const hasExtraContext = Boolean(payload.extraContext?.trim());
+  const hasPreloadedContext = Boolean(payload.preloadedContext?.trim());
+
   const systemPrompt = [
     'You write concise, natural cold emails that actually get replies.',
     `Rules:`,
@@ -88,10 +93,18 @@ export async function POST(request: Request): Promise<Response> {
     '- Plain text only, zero emojis, zero hype ("I hope this email finds you well", "thrilled", "game-changer", "synergy").',
     '- Light, understated mention of what the company does — never over-specific or creepy.',
     '- Short 1-sentence sender intro.',
+    hasExtraContext
+      ? '- Use the extra voice/role context as the main reason for reaching out (e.g. the open role or specific angle), while keeping it concise.'
+      : '- Keep it standard and minimal-context — do not invent specific open roles or fake observations.',
+    hasPreloadedContext
+      ? '- From the sender background notes, pick only 1-2 directly relevant details. Never dump a full bio or resume.'
+      : '',
     '- One clear, low-friction call to action.',
     '- Subject line: 2 to 5 words, lowercase or natural sentence case.',
     '- Respond ONLY with valid JSON: {"subject": "...", "body": "..."}.',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     `Recipient name: ${payload.recipientName || 'there'}`,
@@ -101,6 +114,10 @@ export async function POST(request: Request): Promise<Response> {
     payload.companyBlurb ? `Brief company blurb: ${payload.companyBlurb}` : '',
     `Sender name: ${payload.senderName || ''}`,
     `Sender intro: ${payload.senderIntro || ''}`,
+    hasExtraContext ? `Voice / role context: ${payload.extraContext!.trim()}` : '',
+    hasPreloadedContext
+      ? `Sender background notes (pick at most 1-2 relevant details):\n${payload.preloadedContext!.trim().slice(0, 3000)}`
+      : '',
     `Goal: ${goalGuide}`,
   ]
     .filter(Boolean)
