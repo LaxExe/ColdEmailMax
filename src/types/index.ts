@@ -1,0 +1,46 @@
+export type Page = 'compose' | 'history' | 'guide' | 'settings';
+
+export type EmailLength = 'ultra-short' | 'short';
+
+export type EmailGoal = 'chat' | 'feedback' | 'role' | 'partnership' | 'custom';
+
+export type DraftStatus = 'draft' | 'sent' | 'replied';
+
+export type GenerationMode = 'ai' | 'template';
+
+export interface SenderProfile {
+  name: string;
+  intro: string;
+  link: string;
+}
+
+export interface EmailCandidate {
+  email: string;
+  pattern: string;
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface EmailDraft {
+  id: string;
+  recipientName: string;
+  recipientRole: string;
+  recipientEmail: string;
+  companyName: string;
+  companyUrl: string;
+  companyDomain: string;
+  companyBlurb: string;
+  goal: EmailGoal;
+  length: EmailLength;
+  subject: string;
+  body: string;
+  status: DraftStatus;
+  mode: GenerationMode;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiHealth {
+  ok: boolean;
+  aiProvider: 'gemini' | 'openai' | 'anthropic' | null;
+  configured: boolean;
+}

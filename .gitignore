@@ -1,0 +1,17 @@
+# Dependencies
+node_modules
+
+# Build outputs
+dist
+dist-ssr
+*.local
+
+# Environment files & secrets
+.env
+.env.local
+.env.*.local
+
+# OS / tooling
+.DS_Store
+.vercel
+.vite

@@ -1,0 +1,253 @@
+import {
+  ApiHealth,
+  EmailCandidate,
+  EmailGoal,
+  EmailLength,
+  GenerationMode,
+} from '../types';
+import {
+  extractDomain,
+  generateEmailCandidates,
+  guessCompanyNameFromDomain,
+  splitFullName,
+} from './emailPatterns';
+import { storage } from './storage';
+
+export interface CompanyInfoResult {
+  companyName: string;
+  domain: string;
+  url: string;
+  blurb: string;
+  summarizedByAi: boolean;
+  source: 'api' | 'local';
+}
+
+export interface FindEmailResult {
+  domain: string;
+  hasMx: boolean | null;
+  candidates: EmailCandidate[];
+  source: 'api' | 'local';
+}
+
+export interface GenerateEmailInput {
+  recipientName: string;
+  recipientRole: string;
+  recipientEmail: string;
+  companyName: string;
+  companyUrl: string;
+  companyBlurb: string;
+  senderName: string;
+  senderIntro: string;
+  senderLink: string;
+  goal: EmailGoal;
+  length: EmailLength;
+}
+
+export interface GenerateEmailResult {
+  subject: string;
+  body: string;
+  mode: GenerationMode;
+  notice?: string;
+}
+
+function getBaseUrl(override?: string): string {
+  const raw = override !== undefined ? override : storage.getEffectiveApiBaseUrl();
+  return raw.trim().replace(/\/+$/, '');
+}
+
+export async function checkApiHealth(apiBaseOverride?: string): Promise<ApiHealth | null> {
+  const baseUrl = getBaseUrl(apiBaseOverride);
+  if (!baseUrl) return null;
+
+  const res = await fetch(`${baseUrl}/api/health`, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Health check returned HTTP ${res.status}`);
+  }
+  return (await res.json()) as ApiHealth;
+}
+
+export async function fetchCompanyBlurb(url: string): Promise<CompanyInfoResult> {
+  const domain = extractDomain(url);
+  const guessedName = guessCompanyNameFromDomain(domain);
+  const normalizedUrl = url.trim()
+    ? /^https?:\/\//i.test(url.trim())
+      ? url.trim()
+      : `https://${url.trim()}`
+    : '';
+
+  const baseUrl = getBaseUrl();
+  if (!baseUrl) {
+    return {
+      companyName: guessedName || 'Company',
+      domain,
+      url: normalizedUrl,
+      blurb: guessedName ? `building at ${guessedName}` : '',
+      summarizedByAi: false,
+      source: 'local',
+    };
+  }
+
+  const res = await fetch(`${baseUrl}/api/company-info`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: normalizedUrl }),
+  });
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error || `Scan failed (HTTP ${res.status})`);
+  }
+
+  const data = (await res.json()) as {
+    companyName: string;
+    domain: string;
+    url: string;
+    blurb: string;
+    summarizedByAi: boolean;
+  };
+
+  return {
+    ...data,
+    source: 'api',
+  };
+}
+
+export async function findEmailCandidates(
+  fullName: string,
+  urlOrDomain: string
+): Promise<FindEmailResult> {
+  const domain = extractDomain(urlOrDomain);
+  const localCandidates = generateEmailCandidates(fullName, domain);
+  const baseUrl = getBaseUrl();
+
+  if (!baseUrl || !domain) {
+    return {
+      domain,
+      hasMx: null,
+      candidates: localCandidates,
+      source: 'local',
+    };
+  }
+
+  const { firstName, lastName } = splitFullName(fullName);
+  try {
+    const res = await fetch(`${baseUrl}/api/find-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ firstName, lastName, domain }),
+    });
+    if (!res.ok) {
+      return { domain, hasMx: null, candidates: localCandidates, source: 'local' };
+    }
+    const data = (await res.json()) as {
+      domain: string;
+      hasMx: boolean | null;
+      candidates: EmailCandidate[];
+    };
+    return {
+      domain: data.domain,
+      hasMx: data.hasMx,
+      candidates: data.candidates?.length ? data.candidates : localCandidates,
+      source: 'api',
+    };
+  } catch {
+    return { domain, hasMx: null, candidates: localCandidates, source: 'local' };
+  }
+}
+
+function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body: string } {
+  const firstName = splitFullName(input.recipientName).firstName || 'there';
+  const company = input.companyName || guessCompanyNameFromDomain(input.companyUrl) || 'your team';
+  const blurb = input.companyBlurb.trim().replace(/\.$/, '');
+  const intro = input.senderIntro.trim().replace(/\.$/, '');
+  const senderName = input.senderName.trim() || '[Your Name]';
+  const linkLine = input.senderLink.trim() ? `\n${input.senderLink.trim()}` : '';
+  const isUltraShort = input.length === 'ultra-short';
+
+  const opener = blurb
+    ? `Came across ${company} recently — ${blurb.charAt(0).toLowerCase() + blurb.slice(1)}.`
+    : `Came across ${company} recently and wanted to reach out briefly.`;
+
+  const introSentence = intro
+    ? `${intro}.`
+    : `I'm reaching out because what you're building overlaps with what I'm focused on.`;
+
+  const subjectByGoal: Record<EmailGoal, string> = {
+    chat: `quick question re: ${company.toLowerCase()}`,
+    feedback: `quick question about ${company.toLowerCase()}`,
+    role: `${company.toLowerCase()} — quick note`,
+    partnership: `idea for ${company.toLowerCase()}`,
+    custom: `quick note`,
+  };
+
+  const askByGoal: Record<EmailGoal, string> = {
+    chat: 'Open to a quick 10-minute chat next week?',
+    feedback: 'Would love your quick take if you have a minute to reply.',
+    role: 'Are you open to a brief intro chat about working with the team?',
+    partnership: 'Worth a quick 10-minute chat to see if there is a fit?',
+    custom: 'Open to connecting briefly this week?',
+  };
+
+  const subject = subjectByGoal[input.goal];
+  const ask = askByGoal[input.goal];
+
+  const body = isUltraShort
+    ? `Hi ${firstName},\n\n${opener} ${introSentence}\n\n${ask}\n\nBest,\n${senderName}${linkLine}`
+    : `Hi ${firstName},\n\n${opener}\n\n${introSentence}\n\n${ask}\n\nThanks,\n${senderName}${linkLine}`;
+
+  return { subject, body };
+}
+
+export async function generateColdEmail(
+  input: GenerateEmailInput
+): Promise<GenerateEmailResult> {
+  const baseUrl = getBaseUrl();
+
+  if (baseUrl) {
+    try {
+      const res = await fetch(`${baseUrl}/api/generate-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as { subject: string; body: string };
+        return {
+          subject: data.subject,
+          body: data.body,
+          mode: 'ai',
+        };
+      }
+
+      if (res.status === 501) {
+        const template = buildTemplateEmail(input);
+        return {
+          ...template,
+          mode: 'template',
+          notice: 'Backend reached, but no AI API key is set on the server yet — using template mode.',
+        };
+      }
+
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      const template = buildTemplateEmail(input);
+      return {
+        ...template,
+        mode: 'template',
+        notice: errBody.error || `AI endpoint error (HTTP ${res.status}) — fell back to template.`,
+      };
+    } catch {
+      const template = buildTemplateEmail(input);
+      return {
+        ...template,
+        mode: 'template',
+        notice: 'Could not reach backend API — using template mode.',
+      };
+    }
+  }
+
+  return {
+    ...buildTemplateEmail(input),
+    mode: 'template',
+  };
+}
