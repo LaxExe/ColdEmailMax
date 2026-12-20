@@ -1,4 +1,10 @@
-import { ContextDoc, EmailDraft, SenderProfile, WorkspaceId } from '../types';
+import {
+  ContextDoc,
+  EmailDraft,
+  EmailTemplate,
+  SenderProfile,
+  WorkspaceId,
+} from '../types';
 
 const DEFAULT_PROFILE: SenderProfile = {
   name: '',
@@ -93,6 +99,15 @@ export const storage = {
     safeWrite(keyFor(workspace, 'preset-toggles'), toggles);
   },
 
+  getCustomTemplates(workspace: WorkspaceId = 'default'): EmailTemplate[] {
+    const list = safeRead<EmailTemplate[]>(keyFor(workspace, 'templates'), []);
+    return Array.isArray(list) ? list : [];
+  },
+
+  saveCustomTemplates(workspace: WorkspaceId, templates: EmailTemplate[]): void {
+    safeWrite(keyFor(workspace, 'templates'), templates);
+  },
+
   getApiUrlOverride(workspace: WorkspaceId = 'default'): string {
     try {
       return (window.localStorage.getItem(keyFor(workspace, 'api-url')) || '').trim();
@@ -128,6 +143,7 @@ export const storage = {
       window.localStorage.removeItem(keyFor(workspace, 'api-url'));
       window.localStorage.removeItem(keyFor(workspace, 'local-context'));
       window.localStorage.removeItem(keyFor(workspace, 'preset-toggles'));
+      window.localStorage.removeItem(keyFor(workspace, 'templates'));
     } catch {
       // Ignore storage errors
     }

@@ -34,6 +34,16 @@ Click **Speak** under **Voice / role context** on the Compose page to dictate th
 
 Edit those files in the repo to update the preloaded context across all devices automatically. You can also add quick browser-only notes directly inside the UI under **Preloaded context → Add**.
 
+## Markdown templates (`[fixed]` & `{{ai: ...}}`)
+
+Open **Templates** to pick a built-in starter (including **Two-Internship Outreach**), upload your own `.md` template, or edit and download templates.
+
+- Wrap locked lines that must never change in `[fixed]...[/fixed]` (or `<!-- fixed -->...<!-- /fixed -->`).
+- Mark AI-editable sections with `{{ai: short instruction}}`.
+- Supported variables: `{{recipient_first_name}}`, `{{recipient_name}}`, `{{company}}`, `{{sender_name}}`, `{{sender_link}}`.
+
+In server-side AI mode (`api/generate-email.ts`), the model only fills the `{{ai: ...}}` slots and the server reassembles the email programmatically so every `[fixed]` block stays 100% verbatim.
+
 ## Connecting server-side AI keys
 
 GitHub Pages only hosts static files, so secret AI API keys must **never** be placed in `VITE_*` variables or frontend code.

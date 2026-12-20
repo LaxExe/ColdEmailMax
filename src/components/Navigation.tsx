@@ -1,6 +1,6 @@
 import React from 'react';
 import { Page, ApiHealth, WorkspaceId } from '../types';
-import { Send, Clock, BookOpen, Settings } from 'lucide-react';
+import { Send, LayoutTemplate, Clock, BookOpen, Settings } from 'lucide-react';
 
 interface NavigationProps {
   currentPage: Page;
@@ -24,6 +24,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     badge?: number;
   }> = [
     { id: 'compose', label: 'Compose', icon: Send },
+    { id: 'templates', label: 'Templates', icon: LayoutTemplate },
     {
       id: 'history',
       label: 'History',
@@ -128,7 +129,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
       {/* Mobile Bottom Navigation Bar */}
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-line px-3 py-1.5 pb-safe shadow-modal">
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = currentPage === tab.id;

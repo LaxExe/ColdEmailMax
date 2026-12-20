@@ -4,9 +4,11 @@ import {
   EmailCandidate,
   EmailGoal,
   EmailLength,
+  EmailTemplate,
   GenerationMode,
   WorkspaceId,
 } from '../types';
+import { renderTemplateLocally } from './templateEngine';
 import {
   extractDomain,
   generateEmailCandidates,
@@ -45,6 +47,7 @@ export interface GenerateEmailInput {
   contextTrigger?: ContextTrigger;
   preloadedContext?: string;
   resumeContext?: string;
+  template?: EmailTemplate | null;
   goal: EmailGoal;
   length: EmailLength;
 }
@@ -169,6 +172,20 @@ export async function findEmailCandidates(
 }
 
 function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body: string } {
+  if (input.template) {
+    return renderTemplateLocally(input.template, {
+      recipientName: input.recipientName,
+      companyName:
+        input.companyName || guessCompanyNameFromDomain(input.companyUrl) || '',
+      companyBlurb: input.companyBlurb,
+      senderName: input.senderName,
+      senderIntro: input.senderIntro,
+      senderLink: input.senderLink,
+      extraContext: input.extraContext,
+      goal: input.goal,
+    });
+  }
+
   const firstName = splitFullName(input.recipientName).firstName || 'there';
   const company = input.companyName || guessCompanyNameFromDomain(input.companyUrl) || 'your team';
   const blurb = input.companyBlurb.trim().replace(/\.$/, '');
@@ -316,7 +333,12 @@ export async function generateColdEmail(
       const res = await fetch(`${baseUrl}/api/generate-email`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+        body: JSON.stringify({
+          ...input,
+          template: undefined,
+          templateSubject: input.template?.subject,
+          templateContent: input.template?.content,
+        }),
       });
 
       if (res.ok) {

@@ -9,6 +9,12 @@
     "file": "resume.md",
     "pdfUrl": ""
   },
+  "templates": [
+    {
+      "id": "lakshman-two-internships",
+      "file": "templates/two-internships.md"
+    }
+  ],
   "documents": [
     {
       "id": "about",

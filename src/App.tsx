@@ -4,6 +4,7 @@ import {
   ContextDoc,
   DraftStatus,
   EmailDraft,
+  EmailTemplate,
   Page,
   ResumeAttachment,
   SenderProfile,
@@ -11,12 +12,14 @@ import {
 } from './types';
 import { Navigation } from './components/Navigation';
 import { ComposePage } from './pages/ComposePage';
+import { TemplatesPage } from './pages/TemplatesPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { GuidePage } from './pages/GuidePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { storage } from './services/storage';
 import { checkApiHealth } from './services/api';
 import { detectWorkspace, loadLakshmanPreset } from './services/workspace';
+import { BUILTIN_TEMPLATES } from './services/templateEngine';
 import { CheckCircle2 } from 'lucide-react';
 
 export function App() {
@@ -30,6 +33,13 @@ export function App() {
   );
   const [presetDocs, setPresetDocs] = useState<ContextDoc[]>([]);
   const [presetResume, setPresetResume] = useState<ResumeAttachment | null>(null);
+  const [presetTemplates, setPresetTemplates] = useState<EmailTemplate[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<EmailTemplate[]>(() =>
+    storage.getCustomTemplates(workspace)
+  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
+    'builtin-two-internships'
+  );
   const [presetToggles, setPresetToggles] = useState<Record<string, boolean>>(
     () => storage.getPresetToggles(workspace)
   );
@@ -62,6 +72,12 @@ export function App() {
       if (cancelled) return;
       setPresetDocs(preset.documents);
       setPresetResume(preset.resume);
+      setPresetTemplates(preset.templates);
+      if (preset.templates[0]) {
+        setSelectedTemplateId((prev) =>
+          prev === 'builtin-two-internships' ? preset.templates[0].id : prev
+        );
+      }
       // Merge preset profile defaults only if the browser has no saved override
       if (!storage.hasSavedProfile(workspace) && preset.profile) {
         setProfile({
@@ -75,6 +91,11 @@ export function App() {
       cancelled = true;
     };
   }, [workspace]);
+
+  const allTemplates: EmailTemplate[] = useMemo(
+    () => [...presetTemplates, ...customTemplates, ...BUILTIN_TEMPLATES],
+    [presetTemplates, customTemplates]
+  );
 
   const contextDocs: ContextDoc[] = useMemo(() => {
     const mergedPresets = presetDocs.map((doc) => ({
@@ -126,6 +147,30 @@ export function App() {
     storage.saveLocalContextDocs(workspace, next);
   };
 
+  const handleSaveTemplate = (template: EmailTemplate) => {
+    const exists = customTemplates.some((t) => t.id === template.id);
+    const next = exists
+      ? customTemplates.map((t) => (t.id === template.id ? template : t))
+      : [template, ...customTemplates];
+    setCustomTemplates(next);
+    storage.saveCustomTemplates(workspace, next);
+    setSelectedTemplateId(template.id);
+  };
+
+  const handleDeleteTemplate = (id: string) => {
+    const next = customTemplates.filter((t) => t.id !== id);
+    setCustomTemplates(next);
+    storage.saveCustomTemplates(workspace, next);
+    if (selectedTemplateId === id) {
+      setSelectedTemplateId(presetTemplates[0]?.id || 'builtin-two-internships');
+    }
+  };
+
+  const handleUseTemplate = (id: string) => {
+    setSelectedTemplateId(id);
+    setCurrentPage('compose');
+  };
+
   const handleSaveProfile = (next: SenderProfile) => {
     storage.saveProfile(next, workspace);
     setProfile(next);
@@ -139,6 +184,9 @@ export function App() {
 
   const handleOpenDraft = (draft: EmailDraft) => {
     setActiveDraft(draft);
+    if (draft.templateId !== undefined) {
+      setSelectedTemplateId(draft.templateId);
+    }
     setCurrentPage('compose');
   };
 
@@ -165,7 +213,9 @@ export function App() {
     setProfile({ name: '', intro: '', link: '' });
     setDrafts([]);
     setLocalContextDocs([]);
+    setCustomTemplates([]);
     setPresetToggles({});
+    setSelectedTemplateId(presetTemplates[0]?.id || 'builtin-two-internships');
     setActiveDraft(null);
     setApiHealth(null);
   };
@@ -187,12 +237,27 @@ export function App() {
             profile={profile}
             presetResume={presetResume}
             contextDocs={contextDocs}
+            templates={allTemplates}
+            selectedTemplateId={selectedTemplateId}
+            onSelectTemplateId={setSelectedTemplateId}
+            onOpenTemplates={() => setCurrentPage('templates')}
             activeDraft={activeDraft}
             onToggleContextDoc={handleToggleContextDoc}
             onAddLocalContextDoc={handleAddLocalContextDoc}
             onDeleteLocalContextDoc={handleDeleteLocalContextDoc}
             onSaveDraft={handleSaveDraft}
             onClearActiveDraft={() => setActiveDraft(null)}
+            onNotify={showNotice}
+          />
+        )}
+
+        {currentPage === 'templates' && (
+          <TemplatesPage
+            templates={allTemplates}
+            selectedTemplateId={selectedTemplateId}
+            onSaveTemplate={handleSaveTemplate}
+            onDeleteTemplate={handleDeleteTemplate}
+            onUseTemplate={handleUseTemplate}
             onNotify={showNotice}
           />
         )}
@@ -251,6 +316,14 @@ export function App() {
               }`}
             >
               Compose
+            </button>
+            <button
+              onClick={() => setCurrentPage('templates')}
+              className={`hover:text-neutral-900 transition-colors ${
+                currentPage === 'templates' ? 'text-neutral-900 font-medium' : ''
+              }`}
+            >
+              Templates
             </button>
             <button
               onClick={() => setCurrentPage('history')}

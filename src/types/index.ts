@@ -1,4 +1,4 @@
-export type Page = 'compose' | 'history' | 'guide' | 'settings';
+export type Page = 'compose' | 'templates' | 'history' | 'guide' | 'settings';
 
 export type WorkspaceId = 'default' | 'lakshman';
 
@@ -34,6 +34,22 @@ export interface ResumeAttachment {
   pdfUrl?: string;
 }
 
+export interface EmailTemplate {
+  id: string;
+  name: string;
+  description: string;
+  subject: string;
+  content: string;
+  source: 'builtin' | 'preset' | 'custom';
+  updatedAt: string;
+}
+
+export interface TemplateSegment {
+  type: 'fixed' | 'ai' | 'text';
+  content: string;
+  slotIndex?: number;
+}
+
 export interface EmailCandidate {
   email: string;
   pattern: string;
@@ -56,6 +72,7 @@ export interface EmailDraft {
   body: string;
   extraContext?: string;
   contextTrigger?: ContextTrigger;
+  templateId?: string;
   status: DraftStatus;
   mode: GenerationMode;
   createdAt: string;

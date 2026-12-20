@@ -1,4 +1,11 @@
-import { ContextDoc, ResumeAttachment, SenderProfile, WorkspaceId } from '../types';
+import {
+  ContextDoc,
+  EmailTemplate,
+  ResumeAttachment,
+  SenderProfile,
+  WorkspaceId,
+} from '../types';
+import { parseFrontmatter } from './templateEngine';
 
 interface PresetManifest {
   profile?: Partial<SenderProfile>;
@@ -7,6 +14,10 @@ interface PresetManifest {
     file?: string;
     pdfUrl?: string;
   };
+  templates?: Array<{
+    id: string;
+    file: string;
+  }>;
   documents?: Array<{
     id: string;
     title: string;
@@ -18,6 +29,7 @@ interface PresetManifest {
 export interface LoadedPreset {
   profile: Partial<SenderProfile>;
   resume: ResumeAttachment | null;
+  templates: EmailTemplate[];
   documents: ContextDoc[];
 }
 
@@ -40,12 +52,13 @@ export async function loadLakshmanPreset(): Promise<LoadedPreset> {
       cache: 'no-cache',
     });
     if (!manifestRes.ok) {
-      return { profile: {}, resume: null, documents: [] };
+      return { profile: {}, resume: null, templates: [], documents: [] };
     }
     const manifest = (await manifestRes.json()) as PresetManifest;
     const entries = Array.isArray(manifest.documents) ? manifest.documents : [];
+    const templateEntries = Array.isArray(manifest.templates) ? manifest.templates : [];
 
-    const [docs, resume] = await Promise.all([
+    const [docs, resume, templates] = await Promise.all([
       Promise.all(
         entries.map(async (entry): Promise<ContextDoc | null> => {
           try {
@@ -84,14 +97,38 @@ export async function loadLakshmanPreset(): Promise<LoadedPreset> {
           return null;
         }
       })(),
+      Promise.all(
+        templateEntries.map(async (entry): Promise<EmailTemplate | null> => {
+          try {
+            const tplRes = await fetch(`${presetRoot}${entry.file}`, {
+              cache: 'no-cache',
+            });
+            if (!tplRes.ok) return null;
+            const raw = await tplRes.text();
+            const parsed = parseFrontmatter(raw);
+            return {
+              id: entry.id,
+              name: parsed.name || entry.id,
+              description: parsed.description || 'Preloaded preset template.',
+              subject: parsed.subject || 'quick question re: {{company}}',
+              content: parsed.body,
+              source: 'preset',
+              updatedAt: new Date().toISOString(),
+            };
+          } catch {
+            return null;
+          }
+        })
+      ),
     ]);
 
     return {
       profile: manifest.profile || {},
       resume,
+      templates: templates.filter((tpl): tpl is EmailTemplate => tpl !== null),
       documents: docs.filter((doc): doc is ContextDoc => doc !== null),
     };
   } catch {
-    return { profile: {}, resume: null, documents: [] };
+    return { profile: {}, resume: null, templates: [], documents: [] };
   }
 }

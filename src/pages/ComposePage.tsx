@@ -6,6 +6,7 @@ import {
   EmailDraft,
   EmailGoal,
   EmailLength,
+  EmailTemplate,
   GenerationMode,
   ResumeAttachment,
   SenderProfile,
@@ -17,6 +18,7 @@ import {
   generateColdEmail,
   lookupLinkedInProfile,
 } from '../services/api';
+import { countTemplateSegments } from '../services/templateEngine';
 import {
   countWords,
   extractDomain,
@@ -53,6 +55,10 @@ interface ComposePageProps {
   profile: SenderProfile;
   presetResume: ResumeAttachment | null;
   contextDocs: ContextDoc[];
+  templates: EmailTemplate[];
+  selectedTemplateId: string;
+  onSelectTemplateId: (id: string) => void;
+  onOpenTemplates: () => void;
   activeDraft: EmailDraft | null;
   onToggleContextDoc: (id: string) => void;
   onAddLocalContextDoc: (title: string, content: string) => void;
@@ -98,6 +104,10 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   profile,
   presetResume,
   contextDocs,
+  templates,
+  selectedTemplateId,
+  onSelectTemplateId,
+  onOpenTemplates,
   activeDraft,
   onToggleContextDoc,
   onAddLocalContextDoc,
@@ -265,6 +275,12 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const activeResume: ResumeAttachment | null =
     customResume ?? (usePresetResume ? presetResume : null);
 
+  const selectedTemplate =
+    templates.find((t) => t.id === selectedTemplateId) || null;
+  const selectedTemplateCounts = selectedTemplate
+    ? countTemplateSegments(selectedTemplate.content)
+    : null;
+
   const handleLinkedInLookup = async () => {
     if (!recipientLinkedIn.trim()) {
       onNotify('Paste a LinkedIn profile URL first.');
@@ -373,6 +389,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           contextTrigger: contextTrigger || undefined,
           preloadedContext: activePreloaded || undefined,
           resumeContext: activeResume?.content.trim() || undefined,
+          template: selectedTemplate,
           goal,
           length,
         },
@@ -428,6 +445,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       body,
       extraContext: extraContext.trim() || undefined,
       contextTrigger: contextTrigger || undefined,
+      templateId: selectedTemplate?.id || '',
       status: activeDraft?.id === id ? activeDraft.status : 'draft',
       mode,
       createdAt: activeDraft?.id === id ? activeDraft.createdAt : now,
@@ -849,6 +867,41 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                   );
                 })}
               </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="compose-template" className="text-[11px] font-medium text-neutral-600">
+                  Template
+                </label>
+                <div className="flex items-center gap-2">
+                  {selectedTemplateCounts && (
+                    <span className="text-[10px] font-mono text-neutral-500">
+                      {selectedTemplateCounts.fixedCount} fixed · {selectedTemplateCounts.aiCount} AI
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onOpenTemplates}
+                    className="text-[11px] font-mono text-neutral-600 hover:text-neutral-900 underline"
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+              <select
+                id="compose-template"
+                value={selectedTemplateId}
+                onChange={(e) => onSelectTemplateId(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">Standard (no template)</option>
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name} ({tpl.source === 'preset' ? 'Preset' : tpl.source === 'custom' ? 'Custom' : 'Built-in'})
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

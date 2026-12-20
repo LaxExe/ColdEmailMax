@@ -1,5 +1,10 @@
 import { detectConfiguredProvider, generateText } from './_ai';
 import { handleOptions, jsonResponse } from './_cors';
+import {
+  assembleTemplate,
+  interpolateTemplateVars,
+  parseTemplateSegments,
+} from './_template';
 
 interface GenerateEmailPayload {
   recipientName?: string;
@@ -10,10 +15,13 @@ interface GenerateEmailPayload {
   companyBlurb?: string;
   senderName?: string;
   senderIntro?: string;
+  senderLink?: string;
   extraContext?: string;
   contextTrigger?: string | null;
   preloadedContext?: string;
   resumeContext?: string;
+  templateSubject?: string;
+  templateContent?: string;
   goal?: string;
   length?: 'ultra-short' | 'short';
 }
@@ -134,6 +142,105 @@ export async function POST(request: Request): Promise<Response> {
     .join('\n');
 
   try {
+    // Template mode with verbatim fixed-section preservation
+    if (payload.templateContent?.trim()) {
+      const firstName = (payload.recipientName || '').trim().split(/\s+/)[0] || 'there';
+      const vars = {
+        recipient_first_name: firstName,
+        recipient_name: (payload.recipientName || '').trim() || 'there',
+        company: (payload.companyName || '').trim() || 'your team',
+        sender_name: (payload.senderName || '').trim() || '',
+        sender_link: (payload.senderLink || '').trim(),
+      };
+      const segments = parseTemplateSegments(payload.templateContent);
+      const aiSlots = segments.filter((seg) => seg.type === 'ai');
+      const fallbackSubject = interpolateTemplateVars(
+        (payload.templateSubject || 'quick question re: {{company}}').trim(),
+        vars
+      );
+
+      if (aiSlots.length === 0) {
+        return jsonResponse(request, {
+          subject: fallbackSubject,
+          body: assembleTemplate(segments, [], vars),
+          provider,
+        });
+      }
+
+      const templateOutline = segments
+        .map((seg) => {
+          if (seg.type === 'fixed') {
+            return `[FIXED - DO NOT CHANGE]\n${interpolateTemplateVars(seg.content, vars)}\n[/FIXED]`;
+          }
+          if (seg.type === 'ai') {
+            return `<<SLOT_${seg.slotIndex}: ${seg.content}>>`;
+          }
+          return interpolateTemplateVars(seg.content, vars);
+        })
+        .join('');
+
+      const slotSystemPrompt = [
+        'You fill ONLY the editable <<SLOT_N: ...>> placeholders inside a cold email template.',
+        'Rules:',
+        '- NEVER rewrite or repeat the [FIXED] text — the server keeps it verbatim.',
+        '- Plain text only, zero emojis, zero hype ("hope this finds you well", "thrilled", "synergy").',
+        '- Keep every slot concise, natural, and understated so the full email stays tight.',
+        '- Reference at most 1-2 relevant details from background/resume notes.',
+        `- Return ONLY valid JSON: {"subject": "...", "slots": ["<SLOT_0>", "<SLOT_1>", ...]} with exactly ${aiSlots.length} strings in "slots".`,
+      ].join('\n');
+
+      const slotUserPrompt = [
+        `Template outline:\n${templateOutline}`,
+        `Suggested subject: ${fallbackSubject}`,
+        `Recipient name: ${vars.recipient_name}`,
+        payload.recipientRole ? `Recipient role: ${payload.recipientRole}` : '',
+        `Company: ${vars.company}`,
+        payload.companyBlurb ? `Brief company blurb: ${payload.companyBlurb}` : '',
+        payload.senderIntro ? `Sender intro: ${payload.senderIntro}` : '',
+        payload.contextTrigger ? `Hook type: ${payload.contextTrigger}` : '',
+        hasExtraContext ? `Additional context: ${payload.extraContext!.trim()}` : '',
+        hasPreloadedContext
+          ? `Sender background notes:\n${payload.preloadedContext!.trim().slice(0, 3000)}`
+          : '',
+        hasResumeContext
+          ? `Sender resume highlights:\n${payload.resumeContext!.trim().slice(0, 4000)}`
+          : '',
+        `Goal: ${goalGuide}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const raw = await generateText(slotSystemPrompt, slotUserPrompt);
+      let subject = fallbackSubject;
+      let slots: string[] = aiSlots.map(() => '');
+
+      try {
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]) as {
+            subject?: string;
+            slots?: unknown[];
+          };
+          if (parsed.subject?.trim()) {
+            subject = parsed.subject.trim();
+          }
+          if (Array.isArray(parsed.slots)) {
+            slots = aiSlots.map((_, idx) =>
+              parsed.slots?.[idx] !== undefined ? String(parsed.slots[idx]).trim() : ''
+            );
+          }
+        }
+      } catch {
+        // Keep empty slots rather than corrupting fixed sections
+      }
+
+      return jsonResponse(request, {
+        subject,
+        body: assembleTemplate(segments, slots, vars),
+        provider,
+      });
+    }
+
     const raw = await generateText(systemPrompt, userPrompt);
     const { subject, body } = parseSubjectAndBody(raw);
     return jsonResponse(request, {
