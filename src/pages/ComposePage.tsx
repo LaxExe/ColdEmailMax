@@ -3,8 +3,6 @@ import {
   ContextDoc,
   ContextTrigger,
   EmailCandidate,
-  EmailDraft,
-  EmailGoal,
   EmailLength,
   EmailTemplate,
   GenerationMode,
@@ -17,23 +15,22 @@ import {
   findEmailCandidates,
   generateColdEmail,
   lookupLinkedInProfile,
+  parseNameFromLinkedInUrl,
 } from '../services/api';
-import { countTemplateSegments } from '../services/templateEngine';
 import {
   countWords,
   extractDomain,
   guessCompanyNameFromDomain,
 } from '../services/emailPatterns';
+import { countTemplateSegments } from '../services/templateEngine';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import {
   Search,
-  Globe,
   Sparkles,
   Copy,
   Check,
   ExternalLink,
   Mail,
-  Bookmark,
   RefreshCw,
   Loader2,
   RotateCcw,
@@ -48,6 +45,7 @@ import {
   FileText,
   Paperclip,
   X,
+  Pencil,
 } from 'lucide-react';
 
 interface ComposePageProps {
@@ -58,23 +56,13 @@ interface ComposePageProps {
   templates: EmailTemplate[];
   selectedTemplateId: string;
   onSelectTemplateId: (id: string) => void;
-  onOpenTemplates: () => void;
-  activeDraft: EmailDraft | null;
+  onEditTemplate: (template: EmailTemplate | null) => void;
+  onOpenStorage: () => void;
   onToggleContextDoc: (id: string) => void;
   onAddLocalContextDoc: (title: string, content: string) => void;
   onDeleteLocalContextDoc: (id: string) => void;
-  onSaveDraft: (draft: EmailDraft) => void;
-  onClearActiveDraft: () => void;
   onNotify: (message: string) => void;
 }
-
-const GOALS: Array<{ id: EmailGoal; label: string }> = [
-  { id: 'chat', label: 'Quick chat' },
-  { id: 'feedback', label: 'Feedback' },
-  { id: 'role', label: 'Role / Hiring' },
-  { id: 'partnership', label: 'Partnership' },
-  { id: 'custom', label: 'Custom' },
-];
 
 const LENGTHS: Array<{ id: EmailLength; label: string }> = [
   { id: 'ultra-short', label: 'Ultra-short (~60w)' },
@@ -87,8 +75,16 @@ const CONTEXT_TRIGGERS: Array<{
   starter: string;
 }> = [
   { id: 'linkedin', label: 'LinkedIn post', starter: 'Saw your LinkedIn post about ' },
-  { id: 'hiring', label: 'Team hiring', starter: 'Noticed your team has already been hiring for summer ' },
-  { id: 'open-role', label: 'Open role', starter: 'Saw the open position on your team for ' },
+  {
+    id: 'hiring',
+    label: 'Team hiring',
+    starter: 'Noticed your team has already been hiring for summer ',
+  },
+  {
+    id: 'open-role',
+    label: 'Open role',
+    starter: 'Saw the open position on your team for ',
+  },
   { id: 'news', label: 'Recent news', starter: 'Saw the recent update about ' },
 ];
 
@@ -107,43 +103,60 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   templates,
   selectedTemplateId,
   onSelectTemplateId,
-  onOpenTemplates,
-  activeDraft,
+  onEditTemplate,
+  onOpenStorage,
   onToggleContextDoc,
   onAddLocalContextDoc,
   onDeleteLocalContextDoc,
-  onSaveDraft,
-  onClearActiveDraft,
   onNotify,
 }) => {
-  const [draftId, setDraftId] = useState<string | null>(null);
+  // Step 01: Person
   const [recipientLinkedIn, setRecipientLinkedIn] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [recipientRole, setRecipientRole] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [showOptionalPerson, setShowOptionalPerson] = useState(false);
+  const [isLookingUpLinkedIn, setIsLookingUpLinkedIn] = useState(false);
+  const [candidates, setCandidates] = useState<EmailCandidate[]>([]);
+  const [mxStatus, setMxStatus] = useState<boolean | null>(null);
+  const [showCandidates, setShowCandidates] = useState(false);
+  const [isFinding, setIsFinding] = useState(false);
+
+  // Step 02: Company
   const [companyUrl, setCompanyUrl] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [companyBlurb, setCompanyBlurb] = useState('');
-  const [senderName, setSenderName] = useState(profile.name);
-  const [senderIntro, setSenderIntro] = useState(profile.intro);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState<'idle' | 'api' | 'local'>('idle');
+  const lastScannedDomainRef = useRef('');
+
+  // Step 03: Additional context
   const [extraContext, setExtraContext] = useState('');
   const [contextTrigger, setContextTrigger] = useState<ContextTrigger>(null);
-  const [goal, setGoal] = useState<EmailGoal>('chat');
+  const extraContextRef = useRef<HTMLTextAreaElement>(null);
+
+  // Step 04: Template & length
   const [length, setLength] = useState<EmailLength>('ultra-short');
 
-  const extraContextRef = useRef<HTMLTextAreaElement>(null);
+  // Step 05: Resume & preloaded context
   const resumeInputRef = useRef<HTMLInputElement>(null);
-
   const [customResume, setCustomResume] = useState<ResumeAttachment | null>(null);
   const [usePresetResume, setUsePresetResume] = useState(true);
   const [isDraggingResume, setIsDraggingResume] = useState(false);
   const [showResumeText, setShowResumeText] = useState(false);
-  const [isLookingUpLinkedIn, setIsLookingUpLinkedIn] = useState(false);
 
+  const [showPreloaded, setShowPreloaded] = useState(false);
   const [expandedDocIds, setExpandedDocIds] = useState<Record<string, boolean>>({});
   const [addingContext, setAddingContext] = useState(false);
   const [newDocTitle, setNewDocTitle] = useState('');
   const [newDocContent, setNewDocContent] = useState('');
+
+  // Draft output
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [mode, setMode] = useState<GenerationMode>('template');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const handleVoiceChunk = useCallback((chunk: string) => {
     setExtraContext((prev) => {
@@ -151,6 +164,155 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       return base ? `${base} ${chunk}` : chunk;
     });
   }, []);
+
+  const voice = useVoiceInput({ onTranscript: handleVoiceChunk });
+
+  const domain = extractDomain(companyUrl);
+  const wordCount = countWords(body);
+  const isWordCountTight = wordCount === 0 || wordCount <= 95;
+
+  const activeResume: ResumeAttachment | null =
+    customResume ?? (usePresetResume ? presetResume : null);
+
+  const selectedTemplate =
+    templates.find((t) => t.id === selectedTemplateId) || null;
+  const selectedTemplateCounts = selectedTemplate
+    ? countTemplateSegments(selectedTemplate.content)
+    : null;
+
+  // Step completion indicators
+  const step1Done = Boolean(recipientLinkedIn.trim() || recipientName.trim());
+  const step2Done = Boolean(companyUrl.trim() && (companyName.trim() || companyBlurb.trim()));
+  const step3Done = Boolean(extraContext.trim());
+  const step4Done = Boolean(selectedTemplateId);
+  const step5Done = Boolean(activeResume);
+
+  // Auto-extract name from LinkedIn URL when typing/pasting
+  useEffect(() => {
+    if (!recipientLinkedIn.trim()) return;
+    const parsed = parseNameFromLinkedInUrl(recipientLinkedIn);
+    if (parsed && !recipientName.trim()) {
+      setRecipientName(parsed);
+    }
+  }, [recipientLinkedIn]);
+
+  // Auto-scan Company URL after 700ms debounce when domain changes
+  const runCompanyScan = useCallback(
+    async (rawUrl: string, silent = true) => {
+      const targetDomain = extractDomain(rawUrl);
+      if (!targetDomain || !targetDomain.includes('.')) return;
+      if (silent && targetDomain === lastScannedDomainRef.current) return;
+
+      lastScannedDomainRef.current = targetDomain;
+      setIsScanning(true);
+      try {
+        const info = await fetchCompanyBlurb(rawUrl, workspace);
+        setCompanyName(info.companyName);
+        setCompanyBlurb(info.blurb);
+        setScanStatus(info.source);
+        if (!silent) {
+          onNotify(
+            info.source === 'api'
+              ? info.summarizedByAi
+                ? 'Company summarized via AI.'
+                : 'Company info scanned.'
+              : 'Filled company name from domain.'
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          onNotify(
+            err instanceof Error ? err.message : 'Failed to scan company URL.'
+          );
+        }
+      } finally {
+        setIsScanning(false);
+      }
+    },
+    [workspace, onNotify]
+  );
+
+  useEffect(() => {
+    const trimmed = companyUrl.trim();
+    const targetDomain = extractDomain(trimmed);
+    if (!targetDomain || !targetDomain.includes('.') || targetDomain === lastScannedDomainRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runCompanyScan(trimmed, true);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [companyUrl, runCompanyScan]);
+
+  const handleLinkedInLookup = async () => {
+    if (!recipientLinkedIn.trim()) {
+      onNotify('Paste a LinkedIn profile URL first.');
+      return;
+    }
+    setIsLookingUpLinkedIn(true);
+    try {
+      const info = await lookupLinkedInProfile(recipientLinkedIn, workspace);
+      if (info.fullName) setRecipientName(info.fullName);
+      if (info.role) setRecipientRole(info.role);
+      if (info.companyName) setCompanyName(info.companyName);
+      if (info.companyUrl) {
+        setCompanyUrl(info.companyUrl);
+      }
+      if (info.email) setRecipientEmail(info.email);
+
+      if (info.enriched) {
+        onNotify(`Loaded profile via ${info.provider || 'API'}.`);
+        if (
+          !info.email &&
+          info.fullName &&
+          (info.companyDomain || info.companyUrl)
+        ) {
+          const emailResult = await findEmailCandidates(
+            info.fullName,
+            info.companyDomain || info.companyUrl || '',
+            workspace
+          );
+          setCandidates(emailResult.candidates);
+          setMxStatus(emailResult.hasMx);
+          setShowCandidates(true);
+          if (emailResult.candidates[0]) {
+            setRecipientEmail(emailResult.candidates[0].email);
+          }
+        }
+      } else if (info.notice) {
+        onNotify(info.notice);
+      }
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'LinkedIn lookup failed.'
+      );
+    } finally {
+      setIsLookingUpLinkedIn(false);
+    }
+  };
+
+  const handleFindEmails = async () => {
+    if (!recipientName.trim() || !domain) {
+      onNotify('Enter recipient name and company URL first.');
+      return;
+    }
+    setIsFinding(true);
+    try {
+      const result = await findEmailCandidates(
+        recipientName,
+        companyUrl,
+        workspace
+      );
+      setCandidates(result.candidates);
+      setMxStatus(result.hasMx);
+      setShowCandidates(true);
+      if (!recipientEmail.trim() && result.candidates[0]) {
+        setRecipientEmail(result.candidates[0].email);
+      }
+    } finally {
+      setIsFinding(false);
+    }
+  };
 
   const handleSelectTrigger = (triggerId: Exclude<ContextTrigger, null>) => {
     const chosen = CONTEXT_TRIGGERS.find((t) => t.id === triggerId);
@@ -183,152 +345,10 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     }, 0);
   };
 
-  const voice = useVoiceInput({ onTranscript: handleVoiceChunk });
-
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
-  const [mode, setMode] = useState<GenerationMode>('template');
-
-  const [candidates, setCandidates] = useState<EmailCandidate[]>([]);
-  const [mxStatus, setMxStatus] = useState<boolean | null>(null);
-  const [showCandidates, setShowCandidates] = useState(false);
-
-  const [isScanning, setIsScanning] = useState(false);
-  const [isFinding, setIsFinding] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setSenderName(profile.name);
-    setSenderIntro(profile.intro);
-  }, [profile.name, profile.intro]);
-
-  useEffect(() => {
-    if (!activeDraft) return;
-    setDraftId(activeDraft.id);
-    setRecipientLinkedIn(activeDraft.recipientLinkedIn || '');
-    setRecipientName(activeDraft.recipientName);
-    setRecipientRole(activeDraft.recipientRole);
-    setRecipientEmail(activeDraft.recipientEmail);
-    setCompanyUrl(activeDraft.companyUrl);
-    setCompanyName(activeDraft.companyName);
-    setCompanyBlurb(activeDraft.companyBlurb);
-    setGoal(activeDraft.goal);
-    setLength(activeDraft.length);
-    setSubject(activeDraft.subject);
-    setBody(activeDraft.body);
-    setExtraContext(activeDraft.extraContext || '');
-    setContextTrigger(activeDraft.contextTrigger || null);
-    setMode(activeDraft.mode);
-    setCandidates([]);
-    setShowCandidates(false);
-    setMxStatus(null);
-  }, [activeDraft]);
-
-  const wordCount = countWords(body);
-  const isWordCountTight = wordCount === 0 || wordCount <= 95;
-  const domain = extractDomain(companyUrl);
-
-  const handleFindEmails = async () => {
-    if (!recipientName.trim() || !domain) {
-      onNotify('Enter recipient name and company URL first.');
-      return;
-    }
-    setIsFinding(true);
-    try {
-      const result = await findEmailCandidates(recipientName, companyUrl, workspace);
-      setCandidates(result.candidates);
-      setMxStatus(result.hasMx);
-      setShowCandidates(true);
-      if (!recipientEmail.trim() && result.candidates[0]) {
-        setRecipientEmail(result.candidates[0].email);
-      }
-    } finally {
-      setIsFinding(false);
-    }
-  };
-
-  const handleScanCompany = async () => {
-    if (!companyUrl.trim()) {
-      onNotify('Enter a company URL to scan.');
-      return;
-    }
-    setIsScanning(true);
-    try {
-      const info = await fetchCompanyBlurb(companyUrl, workspace);
-      setCompanyName(info.companyName);
-      setCompanyBlurb(info.blurb);
-      onNotify(
-        info.source === 'api'
-          ? info.summarizedByAi
-            ? 'Company summarized via AI.'
-            : 'Company metadata scanned.'
-          : 'Extracted company name from URL (connect API for live site scan).'
-      );
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to scan company URL.');
-    } finally {
-      setIsScanning(false);
-    }
-  };
-
-  const activeResume: ResumeAttachment | null =
-    customResume ?? (usePresetResume ? presetResume : null);
-
-  const selectedTemplate =
-    templates.find((t) => t.id === selectedTemplateId) || null;
-  const selectedTemplateCounts = selectedTemplate
-    ? countTemplateSegments(selectedTemplate.content)
-    : null;
-
-  const handleLinkedInLookup = async () => {
-    if (!recipientLinkedIn.trim()) {
-      onNotify('Paste a LinkedIn profile URL first.');
-      return;
-    }
-    setIsLookingUpLinkedIn(true);
-    try {
-      const info = await lookupLinkedInProfile(recipientLinkedIn, workspace);
-      if (info.fullName) setRecipientName(info.fullName);
-      if (info.role) setRecipientRole(info.role);
-      if (info.companyName) setCompanyName(info.companyName);
-      if (info.companyUrl) setCompanyUrl(info.companyUrl);
-      if (info.email) setRecipientEmail(info.email);
-
-      if (info.enriched) {
-        onNotify(
-          `Loaded profile via ${info.provider || 'API'}.`
-        );
-        if (!info.email && info.fullName && (info.companyDomain || info.companyUrl)) {
-          const emailResult = await findEmailCandidates(
-            info.fullName,
-            info.companyDomain || info.companyUrl || '',
-            workspace
-          );
-          setCandidates(emailResult.candidates);
-          setMxStatus(emailResult.hasMx);
-          setShowCandidates(true);
-          if (emailResult.candidates[0]) {
-            setRecipientEmail(emailResult.candidates[0].email);
-          }
-        }
-      } else if (info.notice) {
-        onNotify(info.notice);
-      }
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'LinkedIn lookup failed.'
-      );
-    } finally {
-      setIsLookingUpLinkedIn(false);
-    }
-  };
-
   const handleResumeFile = async (file: File | null | undefined) => {
     if (!file) return;
     const isTextReadable =
-      /\.(txt|md)$/i.test(file.name) ||
-      file.type.startsWith('text/');
+      /\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/');
 
     if (isTextReadable) {
       try {
@@ -354,7 +374,9 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       source: 'custom',
     });
     setShowResumeText(true);
-    onNotify(`Attached ${file.name} — optionally paste key text for AI tailoring.`);
+    onNotify(
+      `Attached ${file.name} — optionally paste key text for AI tailoring.`
+    );
   };
 
   const handleGenerate = async () => {
@@ -366,8 +388,13 @@ export const ComposePage: React.FC<ComposePageProps> = ({
         setCompanyName(resolvedCompany);
       }
 
+      const inferredGoal =
+        contextTrigger === 'open-role' || contextTrigger === 'hiring'
+          ? 'role'
+          : 'chat';
+
       const activePreloaded =
-        workspace === 'lakshman'
+        workspace !== 'default'
           ? contextDocs
               .filter((doc) => doc.enabled && doc.content.trim())
               .map((doc) => `### ${doc.title}\n${doc.content.trim()}`)
@@ -382,15 +409,15 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           companyName: resolvedCompany,
           companyUrl,
           companyBlurb,
-          senderName,
-          senderIntro,
+          senderName: profile.name,
+          senderIntro: profile.intro,
           senderLink: profile.link,
           extraContext: extraContext.trim() || undefined,
           contextTrigger: contextTrigger || undefined,
           preloadedContext: activePreloaded || undefined,
           resumeContext: activeResume?.content.trim() || undefined,
           template: selectedTemplate,
-          goal,
+          goal: inferredGoal,
           length,
         },
         workspace
@@ -421,43 +448,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     }
   };
 
-  const handleSave = () => {
-    if (!subject.trim() && !body.trim()) {
-      onNotify('Generate or write a draft before saving.');
-      return;
-    }
-    const now = new Date().toISOString();
-    const id = draftId || `draft-${Date.now()}`;
-    const saved: EmailDraft = {
-      id,
-      recipientName: recipientName.trim(),
-      recipientRole: recipientRole.trim(),
-      recipientEmail: recipientEmail.trim(),
-      recipientLinkedIn: recipientLinkedIn.trim() || undefined,
-      companyName:
-        companyName.trim() || guessCompanyNameFromDomain(companyUrl) || '',
-      companyUrl: companyUrl.trim(),
-      companyDomain: domain,
-      companyBlurb: companyBlurb.trim(),
-      goal,
-      length,
-      subject: subject.trim(),
-      body,
-      extraContext: extraContext.trim() || undefined,
-      contextTrigger: contextTrigger || undefined,
-      templateId: selectedTemplate?.id || '',
-      status: activeDraft?.id === id ? activeDraft.status : 'draft',
-      mode,
-      createdAt: activeDraft?.id === id ? activeDraft.createdAt : now,
-      updatedAt: now,
-    };
-    setDraftId(id);
-    onSaveDraft(saved);
-    onNotify('Saved to History.');
-  };
-
   const handleReset = () => {
-    setDraftId(null);
     setRecipientLinkedIn('');
     setRecipientName('');
     setRecipientRole('');
@@ -465,14 +456,17 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     setCompanyUrl('');
     setCompanyName('');
     setCompanyBlurb('');
-    setSubject('');
-    setBody('');
+    setScanStatus('idle');
+    lastScannedDomainRef.current = '';
     setExtraContext('');
     setContextTrigger(null);
     setCandidates([]);
     setShowCandidates(false);
     setMxStatus(null);
-    onClearActiveDraft();
+    setCustomResume(null);
+    setShowResumeText(false);
+    setSubject('');
+    setBody('');
   };
 
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
@@ -486,220 +480,283 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const inputClass =
     'w-full px-3 py-2 text-xs sm:text-sm bg-subtle border border-line rounded-md text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-neutral-900 transition-colors';
 
-  const labelClass =
-    'block text-[11px] font-medium text-neutral-600 mb-1';
+  const labelClass = 'block text-[11px] font-medium text-neutral-600 mb-1';
+
+  const stepBadge = (num: string, done: boolean) => (
+    <span
+      className={`inline-flex items-center justify-center w-5 h-5 rounded-md font-mono text-[10px] font-semibold flex-shrink-0 transition-colors ${
+        done
+          ? 'bg-neutral-900 text-white'
+          : 'bg-subtle text-neutral-500 border border-line'
+      }`}
+    >
+      {done ? <Check className="w-3 h-3 stroke-[2.5]" /> : num}
+    </span>
+  );
+
+  const hasAnyInput = Boolean(
+    recipientLinkedIn || recipientName || companyUrl || extraContext || body
+  );
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      <div className="flex items-end justify-between gap-4 pb-4 border-b border-line">
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-neutral-900">
-          Compose
+    <div className="space-y-5 animate-fadeIn">
+      <div className="flex items-center justify-between gap-4 pb-3 border-b border-line">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-neutral-900">
+          Cold Email Builder
         </h1>
-        {(recipientName || companyUrl || subject || body) && (
+        {hasAnyInput && (
           <button
             type="button"
             onClick={handleReset}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 bg-white border border-line rounded-md hover:bg-subtle transition-colors"
           >
             <RotateCcw className="w-3 h-3" />
-            <span>New</span>
+            <span>Reset</span>
           </button>
         )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column: Inputs */}
+        {/* Left Column: 5-Step Guided Flow */}
         <section className="lg:col-span-5 bg-white rounded-md border border-line divide-y divide-line">
-          {/* Recipient */}
+          {/* Step 01: Person (LinkedIn) */}
           <div className="p-4 space-y-3">
-            <div className="text-xs font-semibold text-neutral-900 tracking-tight">
-              Recipient
+            <div className="flex items-center gap-2">
+              {stepBadge('01', step1Done)}
+              <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                Person
+              </span>
             </div>
 
-            <div>
-              <label htmlFor="recipient-linkedin" className={labelClass}>
-                LinkedIn URL (optional)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="recipient-linkedin"
-                  type="text"
-                  value={recipientLinkedIn}
-                  onChange={(e) => setRecipientLinkedIn(e.target.value)}
-                  placeholder="https://linkedin.com/in/alex-rivera"
-                  className={inputClass}
-                />
-                <button
-                  type="button"
-                  onClick={handleLinkedInLookup}
-                  disabled={isLookingUpLinkedIn}
-                  className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
-                >
-                  {isLookingUpLinkedIn ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Linkedin className="w-3.5 h-3.5" />
-                  )}
-                  <span>Lookup</span>
-                </button>
-              </div>
+            <div className="flex items-center gap-2">
+              <input
+                id="recipient-linkedin"
+                type="text"
+                value={recipientLinkedIn}
+                onChange={(e) => setRecipientLinkedIn(e.target.value)}
+                onBlur={() => {
+                  const parsed = parseNameFromLinkedInUrl(recipientLinkedIn);
+                  if (parsed && !recipientName.trim()) {
+                    setRecipientName(parsed);
+                  }
+                }}
+                placeholder="Paste LinkedIn URL (linkedin.com/in/...)"
+                className={inputClass}
+              />
+              <button
+                type="button"
+                onClick={handleLinkedInLookup}
+                disabled={isLookingUpLinkedIn}
+                className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
+              >
+                {isLookingUpLinkedIn ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Linkedin className="w-3.5 h-3.5" />
+                )}
+                <span>Lookup</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
-              <div>
-                <label htmlFor="recipient-name" className={labelClass}>
-                  Full name
-                </label>
-                <input
-                  id="recipient-name"
-                  type="text"
-                  value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
-                  placeholder="Alex Rivera"
-                  className={inputClass}
-                />
-              </div>
+            <input
+              id="recipient-name"
+              type="text"
+              value={recipientName}
+              onChange={(e) => setRecipientName(e.target.value)}
+              placeholder="Full name (auto-filled from LinkedIn)"
+              className={inputClass}
+            />
 
-              <div>
-                <label htmlFor="recipient-role" className={labelClass}>
-                  Role (optional)
-                </label>
-                <input
-                  id="recipient-role"
-                  type="text"
-                  value={recipientRole}
-                  onChange={(e) => setRecipientRole(e.target.value)}
-                  placeholder="Head of Engineering"
-                  className={inputClass}
-                />
-              </div>
-            </div>
+            {/* Optional email & role toggle */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowOptionalPerson((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-500 hover:text-neutral-900 transition-colors"
+              >
+                {showOptionalPerson ? (
+                  <ChevronDown className="w-3 h-3" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" />
+                )}
+                <span>Email &amp; role (optional)</span>
+                {(recipientEmail.trim() || recipientRole.trim()) && !showOptionalPerson && (
+                  <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-subtle border border-line text-neutral-700 truncate max-w-[160px]">
+                    {[recipientRole.trim(), recipientEmail.trim()]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+              </button>
 
-            <div>
-              <label htmlFor="recipient-email" className={labelClass}>
-                Email address
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="recipient-email"
-                  type="email"
-                  value={recipientEmail}
-                  onChange={(e) => setRecipientEmail(e.target.value)}
-                  placeholder="alex@company.com"
-                  className={`${inputClass} font-mono`}
-                />
-                <button
-                  type="button"
-                  onClick={handleFindEmails}
-                  disabled={isFinding}
-                  className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
-                >
-                  {isFinding ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Search className="w-3.5 h-3.5" />
-                  )}
-                  <span>Find</span>
-                </button>
-              </div>
-
-              {showCandidates && candidates.length > 0 && (
-                <div className="mt-2.5 p-2.5 bg-subtle border border-line rounded-md space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500">
-                    <span>{domain}</span>
-                    {mxStatus !== null && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${
-                          mxStatus
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200/80'
-                        }`}
+              {showOptionalPerson && (
+                <div className="p-3 bg-subtle/60 border border-line rounded-md space-y-2.5">
+                  <div>
+                    <label htmlFor="recipient-email" className={labelClass}>
+                      Email address (optional)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="recipient-email"
+                        type="email"
+                        value={recipientEmail}
+                        onChange={(e) => setRecipientEmail(e.target.value)}
+                        placeholder="alex@company.com"
+                        className={`${inputClass} bg-white font-mono`}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleFindEmails}
+                        disabled={isFinding}
+                        className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-neutral-100 border border-line rounded-md transition-colors disabled:opacity-50"
                       >
-                        {mxStatus ? 'MX valid' : 'No MX'}
-                      </span>
+                        {isFinding ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Search className="w-3.5 h-3.5" />
+                        )}
+                        <span>Find</span>
+                      </button>
+                    </div>
+
+                    {showCandidates && candidates.length > 0 && (
+                      <div className="mt-2 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-neutral-500">
+                          <span>{domain}</span>
+                          {mxStatus !== null && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full font-medium ${
+                                mxStatus
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                                  : 'bg-amber-50 text-amber-700 border border-amber-200/80'
+                              }`}
+                            >
+                              {mxStatus ? 'MX valid' : 'No MX'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {candidates.map((cand) => {
+                            const selected =
+                              recipientEmail.trim().toLowerCase() === cand.email;
+                            return (
+                              <button
+                                key={cand.email}
+                                type="button"
+                                onClick={() => setRecipientEmail(cand.email)}
+                                className={`px-2 py-1 text-[10px] font-mono rounded-md border transition-colors ${
+                                  selected
+                                    ? 'bg-neutral-900 text-white border-neutral-900'
+                                    : 'bg-white text-neutral-700 border-line hover:border-neutral-400'
+                                }`}
+                              >
+                                {cand.email}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {candidates.map((cand) => {
-                      const selected =
-                        recipientEmail.trim().toLowerCase() === cand.email;
-                      return (
-                        <button
-                          key={cand.email}
-                          type="button"
-                          onClick={() => setRecipientEmail(cand.email)}
-                          className={`px-2 py-1 text-[11px] font-mono rounded-md border transition-colors ${
-                            selected
-                              ? 'bg-neutral-900 text-white border-neutral-900'
-                              : 'bg-white text-neutral-700 border-line hover:border-neutral-400'
-                          }`}
-                        >
-                          {cand.email}
-                        </button>
-                      );
-                    })}
+
+                  <div>
+                    <label htmlFor="recipient-role" className={labelClass}>
+                      Role (optional — auto-filled when available)
+                    </label>
+                    <input
+                      id="recipient-role"
+                      type="text"
+                      value={recipientRole}
+                      onChange={(e) => setRecipientRole(e.target.value)}
+                      placeholder="Head of Engineering"
+                      className={`${inputClass} bg-white`}
+                    />
                   </div>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Company */}
+          {/* Step 02: Company (Auto-scans) */}
           <div className="p-4 space-y-3">
-            <div className="text-xs font-semibold text-neutral-900 tracking-tight">
-              Company
-            </div>
-
-            <div>
-              <label htmlFor="company-url" className={labelClass}>
-                Company URL
-              </label>
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <input
-                  id="company-url"
-                  type="text"
-                  value={companyUrl}
-                  onChange={(e) => setCompanyUrl(e.target.value)}
-                  placeholder="https://company.com"
-                  className={inputClass}
-                />
-                <button
-                  type="button"
-                  onClick={handleScanCompany}
-                  disabled={isScanning}
-                  className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
-                >
-                  {isScanning ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Globe className="w-3.5 h-3.5" />
-                  )}
-                  <span>Scan</span>
-                </button>
+                {stepBadge('02', step2Done)}
+                <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                  Company
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {isScanning ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono text-neutral-500">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Scanning...
+                  </span>
+                ) : scanStatus !== 'idle' ? (
+                  <span className="text-[10px] font-mono text-neutral-500">
+                    {scanStatus === 'api' ? 'Auto-scanned' : 'From domain'}
+                  </span>
+                ) : null}
+                {companyUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void runCompanyScan(companyUrl, false)}
+                    disabled={isScanning}
+                    className="p-1 text-neutral-400 hover:text-neutral-900 rounded hover:bg-subtle transition-colors"
+                    title="Re-scan company URL"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${isScanning ? 'animate-spin' : ''}`}
+                    />
+                  </button>
+                )}
               </div>
             </div>
 
-            <div>
-              <label htmlFor="company-blurb" className={labelClass}>
-                Short company blurb
-              </label>
-              <textarea
-                id="company-blurb"
-                rows={2}
-                value={companyBlurb}
-                onChange={(e) => setCompanyBlurb(e.target.value)}
-                placeholder="Keep it brief — 1 line on what they do."
-                className={`${inputClass} resize-none`}
-              />
-            </div>
+            <input
+              id="company-url"
+              type="text"
+              value={companyUrl}
+              onChange={(e) => setCompanyUrl(e.target.value)}
+              onBlur={() => {
+                if (companyUrl.trim()) {
+                  void runCompanyScan(companyUrl, true);
+                }
+              }}
+              placeholder="Paste company URL (https://company.com)"
+              className={inputClass}
+            />
+
+            {(companyName || companyBlurb) && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="Company name"
+                  className={`${inputClass} py-1.5 text-xs font-medium`}
+                />
+                <textarea
+                  id="company-blurb"
+                  rows={2}
+                  value={companyBlurb}
+                  onChange={(e) => setCompanyBlurb(e.target.value)}
+                  placeholder="Brief 1-line summary (auto-filled when scanned)."
+                  className={`${inputClass} py-1.5 text-xs resize-none`}
+                />
+              </div>
+            )}
           </div>
 
-          {/* Additional context (Why now) */}
+          {/* Step 03: Additional context */}
           <div className="p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-neutral-900 tracking-tight">
-                Additional context
-              </span>
+              <div className="flex items-center gap-2">
+                {stepBadge('03', step3Done)}
+                <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                  Additional context
+                </span>
+              </div>
               <div className="flex items-center gap-1.5">
                 {(extraContext.trim() || contextTrigger) && (
                   <button
@@ -721,7 +778,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                     voice.isSupported
                       ? voice.isListening
                         ? 'Stop recording'
-                        : 'Speak your hook or why you are reaching out'
+                        : 'Speak your hook or context'
                       : 'Voice input is not supported in this browser'
                   }
                   className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -770,10 +827,10 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               <textarea
                 ref={extraContextRef}
                 id="extra-context"
-                rows={3}
+                rows={2}
                 value={extraContext}
                 onChange={(e) => setExtraContext(e.target.value)}
-                placeholder="e.g. Saw your LinkedIn post, noticed summer hiring, or spotted an open role on your team."
+                placeholder="e.g. Saw your LinkedIn post, noticed summer hiring, or spotted an open role."
                 className={`${inputClass} resize-none`}
               />
               {voice.isListening && voice.interimTranscript && (
@@ -789,106 +846,35 @@ export const ComposePage: React.FC<ComposePageProps> = ({
             </div>
           </div>
 
-          {/* Your Intro & Goal */}
+          {/* Step 04: Template & length */}
           <div className="p-4 space-y-3">
-            <div className="text-xs font-semibold text-neutral-900 tracking-tight">
-              Your intro &amp; goal
-            </div>
-
-            <div>
-              <label htmlFor="sender-name" className={labelClass}>
-                Your name
-              </label>
-              <input
-                id="sender-name"
-                type="text"
-                value={senderName}
-                onChange={(e) => setSenderName(e.target.value)}
-                placeholder="Jordan Lee"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="sender-intro" className={labelClass}>
-                1-line intro
-              </label>
-              <textarea
-                id="sender-intro"
-                rows={2}
-                value={senderIntro}
-                onChange={(e) => setSenderIntro(e.target.value)}
-                placeholder="I'm a CS student building fast developer tools."
-                className={`${inputClass} resize-none`}
-              />
-            </div>
-
-            <div>
-              <span className={labelClass}>Goal</span>
-              <div className="flex flex-wrap gap-1.5">
-                {GOALS.map((item) => {
-                  const active = goal === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setGoal(item.id)}
-                      className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
-                        active
-                          ? 'bg-neutral-900 text-white border-neutral-900 font-medium'
-                          : 'bg-white text-neutral-600 border-line hover:text-neutral-900 hover:bg-subtle'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {stepBadge('04', step4Done)}
+                <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                  Template &amp; length
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onEditTemplate(selectedTemplate)}
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-600 hover:text-neutral-900 underline"
+                >
+                  <Pencil className="w-2.5 h-2.5" />
+                  <span>{selectedTemplate ? 'Edit' : 'New'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenStorage}
+                  className="text-[11px] font-mono text-neutral-500 hover:text-neutral-900 underline"
+                >
+                  /storage
+                </button>
               </div>
             </div>
 
-            <div>
-              <span className={labelClass}>Length</span>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-neutral-100 border border-line rounded-md">
-                {LENGTHS.map((item) => {
-                  const active = length === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setLength(item.id)}
-                      className={`px-2.5 py-1.5 text-xs rounded-md transition-all ${
-                        active
-                          ? 'bg-white text-neutral-900 shadow-sm font-semibold'
-                          : 'text-neutral-500 hover:text-neutral-900'
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label htmlFor="compose-template" className="text-[11px] font-medium text-neutral-600">
-                  Template
-                </label>
-                <div className="flex items-center gap-2">
-                  {selectedTemplateCounts && (
-                    <span className="text-[10px] font-mono text-neutral-500">
-                      {selectedTemplateCounts.fixedCount} fixed · {selectedTemplateCounts.aiCount} AI
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onOpenTemplates}
-                    className="text-[11px] font-mono text-neutral-600 hover:text-neutral-900 underline"
-                  >
-                    Edit
-                  </button>
-                </div>
-              </div>
+            <div className="space-y-1.5">
               <select
                 id="compose-template"
                 value={selectedTemplateId}
@@ -898,19 +884,54 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 <option value="">Standard (no template)</option>
                 {templates.map((tpl) => (
                   <option key={tpl.id} value={tpl.id}>
-                    {tpl.name} ({tpl.source === 'preset' ? 'Preset' : tpl.source === 'custom' ? 'Custom' : 'Built-in'})
+                    {tpl.name} (
+                    {tpl.source === 'preset'
+                      ? 'Preset'
+                      : tpl.source === 'custom'
+                      ? 'Custom'
+                      : 'General'}
+                    )
                   </option>
                 ))}
               </select>
+              {selectedTemplateCounts && (
+                <div className="text-[10px] font-mono text-neutral-500">
+                  {selectedTemplateCounts.fixedCount} fixed ·{' '}
+                  {selectedTemplateCounts.aiCount} AI editable
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-neutral-100 border border-line rounded-md">
+              {LENGTHS.map((item) => {
+                const active = length === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLength(item.id)}
+                    className={`px-2.5 py-1.5 text-xs rounded-md transition-all ${
+                      active
+                        ? 'bg-white text-neutral-900 shadow-sm font-semibold'
+                        : 'text-neutral-500 hover:text-neutral-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Resume Dropzone */}
+          {/* Step 05: Resume (+ Preloaded context for /lakshman and /karthik) */}
           <div className="p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-neutral-900 tracking-tight">
-                Resume
-              </span>
+              <div className="flex items-center gap-2">
+                {stepBadge('05', step5Done)}
+                <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+                  Resume
+                </span>
+              </div>
               <input
                 ref={resumeInputRef}
                 type="file"
@@ -1052,7 +1073,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                     const file = e.dataTransfer.files?.[0];
                     void handleResumeFile(file);
                   }}
-                  className={`px-3 py-4 rounded-md border border-dashed text-center cursor-pointer transition-colors ${
+                  className={`px-3 py-3.5 rounded-md border border-dashed text-center cursor-pointer transition-colors ${
                     isDraggingResume
                       ? 'border-neutral-900 bg-neutral-100'
                       : 'border-line bg-subtle/50 hover:bg-subtle hover:border-neutral-400'
@@ -1067,150 +1088,154 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 </div>
               </>
             )}
+
+            {/* Compact collapsible Preloaded context (/lakshman & /karthik) */}
+            {workspace !== 'default' && (
+              <div className="pt-1 space-y-2">
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setShowPreloaded((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-500 hover:text-neutral-900 transition-colors"
+                  >
+                    {showPreloaded ? (
+                      <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3" />
+                    )}
+                    <span>Preloaded context</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-neutral-100 border border-line text-neutral-700">
+                      {contextDocs.filter((d) => d.enabled).length}/
+                      {contextDocs.length}
+                    </span>
+                  </button>
+                  {showPreloaded && (
+                    <button
+                      type="button"
+                      onClick={() => setAddingContext((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-600 hover:text-neutral-900"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add note</span>
+                    </button>
+                  )}
+                </div>
+
+                {showPreloaded && (
+                  <div className="space-y-2">
+                    {addingContext && (
+                      <div className="p-2.5 bg-subtle border border-line rounded-md space-y-2">
+                        <input
+                          type="text"
+                          value={newDocTitle}
+                          onChange={(e) => setNewDocTitle(e.target.value)}
+                          placeholder="Note title"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-md focus:outline-none focus:border-neutral-900"
+                        />
+                        <textarea
+                          rows={2}
+                          value={newDocContent}
+                          onChange={(e) => setNewDocContent(e.target.value)}
+                          placeholder="Short background note..."
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-md focus:outline-none focus:border-neutral-900 resize-none"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingContext(false);
+                              setNewDocTitle('');
+                              setNewDocContent('');
+                            }}
+                            className="px-2 py-1 text-[11px] text-neutral-600"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!newDocTitle.trim() || !newDocContent.trim()) {
+                                return;
+                              }
+                              onAddLocalContextDoc(
+                                newDocTitle.trim(),
+                                newDocContent.trim()
+                              );
+                              setAddingContext(false);
+                              setNewDocTitle('');
+                              setNewDocContent('');
+                            }}
+                            disabled={!newDocTitle.trim() || !newDocContent.trim()}
+                            className="px-2.5 py-1 text-[11px] font-semibold text-white bg-neutral-900 rounded-md disabled:opacity-40"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {contextDocs.length > 0 && (
+                      <div className="border border-line rounded-md divide-y divide-line">
+                        {contextDocs.map((doc) => {
+                          const expanded = Boolean(expandedDocIds[doc.id]);
+                          return (
+                            <div key={doc.id} className="bg-white">
+                              <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={doc.enabled}
+                                    onChange={() => onToggleContextDoc(doc.id)}
+                                    className="w-3.5 h-3.5 rounded border-line accent-neutral-900 flex-shrink-0 cursor-pointer"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedDocIds((prev) => ({
+                                        ...prev,
+                                        [doc.id]: !prev[doc.id],
+                                      }))
+                                    }
+                                    className="text-xs font-medium text-neutral-800 truncate text-left"
+                                  >
+                                    {doc.title}
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-subtle text-neutral-500">
+                                    {doc.source === 'preset' ? 'Preset' : 'Local'}
+                                  </span>
+                                  {doc.source === 'local' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onDeleteLocalContextDoc(doc.id)
+                                      }
+                                      className="p-0.5 text-neutral-400 hover:text-red-600"
+                                      title="Delete note"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {expanded && (
+                                <div className="px-3 pb-2 pt-1 border-t border-line/60 bg-subtle/50 text-[11px] font-mono text-neutral-600 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                                  {doc.content}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Preloaded Context (/lakshman workspace only) */}
-          {workspace === 'lakshman' && (
-            <div className="p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-neutral-900 tracking-tight">
-                    Preloaded context
-                  </span>
-                  <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-full bg-neutral-100 border border-line text-neutral-700">
-                    {contextDocs.filter((d) => d.enabled).length}/{contextDocs.length} active
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAddingContext((prev) => !prev)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-neutral-700 bg-white hover:bg-subtle border border-line rounded-md transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Add</span>
-                </button>
-              </div>
-
-              {addingContext && (
-                <div className="p-2.5 bg-subtle border border-line rounded-md space-y-2">
-                  <input
-                    type="text"
-                    value={newDocTitle}
-                    onChange={(e) => setNewDocTitle(e.target.value)}
-                    placeholder="Note title (e.g. Resume highlight)"
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-md focus:outline-none focus:border-neutral-900"
-                  />
-                  <textarea
-                    rows={3}
-                    value={newDocContent}
-                    onChange={(e) => setNewDocContent(e.target.value)}
-                    placeholder="Short background note saved in this browser..."
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-md focus:outline-none focus:border-neutral-900 resize-none"
-                  />
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddingContext(false);
-                        setNewDocTitle('');
-                        setNewDocContent('');
-                      }}
-                      className="px-2 py-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!newDocTitle.trim() || !newDocContent.trim()) return;
-                        onAddLocalContextDoc(newDocTitle.trim(), newDocContent.trim());
-                        setAddingContext(false);
-                        setNewDocTitle('');
-                        setNewDocContent('');
-                      }}
-                      disabled={!newDocTitle.trim() || !newDocContent.trim()}
-                      className="px-2.5 py-1 text-[11px] font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md disabled:opacity-40"
-                    >
-                      Save note
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {contextDocs.length === 0 ? (
-                <div className="text-[11px] font-mono text-neutral-400">
-                  No preset docs loaded.
-                </div>
-              ) : (
-                <div className="border border-line rounded-md divide-y divide-line">
-                  {contextDocs.map((doc) => {
-                    const expanded = Boolean(expandedDocIds[doc.id]);
-                    return (
-                      <div key={doc.id} className="bg-white">
-                        <div className="px-2.5 py-2 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={doc.enabled}
-                              onChange={() => onToggleContextDoc(doc.id)}
-                              className="w-3.5 h-3.5 rounded border-line accent-neutral-900 flex-shrink-0 cursor-pointer"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedDocIds((prev) => ({
-                                  ...prev,
-                                  [doc.id]: !prev[doc.id],
-                                }))
-                              }
-                              className="flex items-center gap-1 min-w-0 text-left"
-                            >
-                              {expanded ? (
-                                <ChevronDown className="w-3 h-3 text-neutral-400 flex-shrink-0" />
-                              ) : (
-                                <ChevronRight className="w-3 h-3 text-neutral-400 flex-shrink-0" />
-                              )}
-                              <span className="text-xs font-medium text-neutral-900 truncate">
-                                {doc.title}
-                              </span>
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-shrink-0">
-                            <span
-                              className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                                doc.source === 'preset'
-                                  ? 'bg-subtle text-neutral-600 border-line'
-                                  : 'bg-white text-neutral-500 border-line'
-                              }`}
-                            >
-                              {doc.source === 'preset' ? 'Preset' : 'Local'}
-                            </span>
-                            {doc.source === 'local' && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteLocalContextDoc(doc.id)}
-                                className="p-0.5 text-neutral-400 hover:text-red-600 transition-colors"
-                                title="Delete local note"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {expanded && (
-                          <div className="px-3 pb-2.5 pt-1 border-t border-line/60 bg-subtle/50 text-[11px] font-mono text-neutral-600 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto">
-                            {doc.content || '(empty)'}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Primary Action */}
+          {/* Primary CTA */}
           <div className="p-4">
             <button
               type="button"
@@ -1228,8 +1253,8 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           </div>
         </section>
 
-        {/* Right Column: Draft Output */}
-        <section className="lg:col-span-7 bg-white rounded-md border border-line divide-y divide-line">
+        {/* Right Column: Sticky Draft Output */}
+        <section className="lg:col-span-7 lg:sticky lg:top-20 bg-white rounded-md border border-line divide-y divide-line">
           <div className="px-4 py-3 flex items-center justify-between gap-2 bg-subtle/60">
             <span className="text-xs font-semibold text-neutral-900 tracking-tight">
               Draft
@@ -1279,11 +1304,11 @@ export const ComposePage: React.FC<ComposePageProps> = ({
 
             <textarea
               id="draft-body"
-              rows={12}
+              rows={13}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="Fill in the fields and click Generate email."
-              className="w-full text-sm leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:outline-none bg-transparent resize-y min-h-[240px]"
+              placeholder="Walk through steps 01–05 on the left, then hit Generate email."
+              className="w-full text-sm leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:outline-none bg-transparent resize-y min-h-[260px]"
             />
           </div>
 
@@ -1293,7 +1318,9 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               {customResume && (
                 <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-mono text-neutral-700 bg-white border border-line rounded-md">
                   <Paperclip className="w-3 h-3 text-neutral-500" />
-                  <span className="truncate max-w-[140px]">Attach: {customResume.fileName}</span>
+                  <span className="truncate max-w-[140px]">
+                    Attach: {customResume.fileName}
+                  </span>
                 </span>
               )}
               <button
@@ -1329,28 +1356,17 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               </a>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSave}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 bg-white hover:bg-subtle border border-line rounded-md transition-colors"
-              >
-                <Bookmark className="w-3.5 h-3.5" />
-                <span>Save</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleGenerate}
-                disabled={isGenerating}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`}
-                />
-                <span>Regenerate</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={isGenerating}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`}
+              />
+              <span>Regenerate</span>
+            </button>
           </div>
         </section>
       </div>

@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 
+const STATIC_SPA_ROUTES = ['lakshman', 'karthik', 'storage']
+
 function spaSubpathFallback(): Plugin {
   return {
     name: 'spa-subpath-fallback',
@@ -14,10 +16,12 @@ function spaSubpathFallback(): Plugin {
       // GitHub Pages SPA fallback for unknown routes
       fs.copyFileSync(indexHtml, path.join(distDir, '404.html'))
 
-      // Serve HTTP 200 directly for /ColdEmailMax/lakshman
-      const lakshmanDir = path.join(distDir, 'lakshman')
-      fs.mkdirSync(lakshmanDir, { recursive: true })
-      fs.copyFileSync(indexHtml, path.join(lakshmanDir, 'index.html'))
+      // Serve HTTP 200 directly for subpath workspaces and template storage
+      for (const route of STATIC_SPA_ROUTES) {
+        const routeDir = path.join(distDir, route)
+        fs.mkdirSync(routeDir, { recursive: true })
+        fs.copyFileSync(indexHtml, path.join(routeDir, 'index.html'))
+      }
     },
   }
 }

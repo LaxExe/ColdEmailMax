@@ -1,44 +1,46 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiHealth,
+  AppRoute,
   ContextDoc,
-  DraftStatus,
-  EmailDraft,
   EmailTemplate,
-  Page,
   ResumeAttachment,
   SenderProfile,
   WorkspaceId,
 } from './types';
 import { Navigation } from './components/Navigation';
+import { SettingsModal } from './components/SettingsModal';
+import { TemplateEditorModal } from './components/TemplateEditorModal';
 import { ComposePage } from './pages/ComposePage';
-import { TemplatesPage } from './pages/TemplatesPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { GuidePage } from './pages/GuidePage';
-import { SettingsPage } from './pages/SettingsPage';
+import { StoragePage } from './pages/StoragePage';
 import { storage } from './services/storage';
 import { checkApiHealth } from './services/api';
-import { detectWorkspace, loadLakshmanPreset } from './services/workspace';
+import {
+  buildRouteUrl,
+  detectRoute,
+  detectWorkspace,
+  loadWorkspacePreset,
+} from './services/workspace';
 import { BUILTIN_TEMPLATES } from './services/templateEngine';
 import { CheckCircle2 } from 'lucide-react';
 
 export function App() {
-  const workspace: WorkspaceId = useMemo(() => detectWorkspace(), []);
-  const [currentPage, setCurrentPage] = useState<Page>('compose');
+  const [route, setRoute] = useState<AppRoute>(() => detectRoute());
+  const [workspace] = useState<WorkspaceId>(() => detectWorkspace());
+
   const [profile, setProfile] = useState<SenderProfile>(() =>
     storage.getProfile(workspace)
   );
-  const [drafts, setDrafts] = useState<EmailDraft[]>(() =>
-    storage.getDrafts(workspace)
-  );
   const [presetDocs, setPresetDocs] = useState<ContextDoc[]>([]);
-  const [presetResume, setPresetResume] = useState<ResumeAttachment | null>(null);
+  const [presetResume, setPresetResume] = useState<ResumeAttachment | null>(
+    null
+  );
   const [presetTemplates, setPresetTemplates] = useState<EmailTemplate[]>([]);
   const [customTemplates, setCustomTemplates] = useState<EmailTemplate[]>(() =>
     storage.getCustomTemplates(workspace)
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
-    'builtin-two-internships'
+    'builtin-ultra-short-direct'
   );
   const [presetToggles, setPresetToggles] = useState<Record<string, boolean>>(
     () => storage.getPresetToggles(workspace)
@@ -46,15 +48,36 @@ export function App() {
   const [localContextDocs, setLocalContextDocs] = useState<ContextDoc[]>(() =>
     storage.getLocalContextDocs(workspace)
   );
-  const [activeDraft, setActiveDraft] = useState<EmailDraft | null>(null);
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const [showSettings, setShowSettings] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<
+    EmailTemplate | null | undefined
+  >(undefined);
 
   const showNotice = (message: string) => {
     setNotice(message);
     window.setTimeout(() => {
       setNotice((prev) => (prev === message ? null : prev));
     }, 3500);
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRoute(detectRoute());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = (nextRoute: AppRoute) => {
+    setRoute(nextRoute);
+    const targetUrl = buildRouteUrl(nextRoute, workspace);
+    if (window.location.pathname !== targetUrl) {
+      window.history.pushState(null, '', targetUrl);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -66,19 +89,18 @@ export function App() {
   }, [workspace]);
 
   useEffect(() => {
-    if (workspace !== 'lakshman') return;
+    if (workspace === 'default') return;
     let cancelled = false;
-    loadLakshmanPreset().then((preset) => {
+    loadWorkspacePreset(workspace).then((preset) => {
       if (cancelled) return;
       setPresetDocs(preset.documents);
       setPresetResume(preset.resume);
       setPresetTemplates(preset.templates);
       if (preset.templates[0]) {
         setSelectedTemplateId((prev) =>
-          prev === 'builtin-two-internships' ? preset.templates[0].id : prev
+          prev === 'builtin-ultra-short-direct' ? preset.templates[0].id : prev
         );
       }
-      // Merge preset profile defaults only if the browser has no saved override
       if (!storage.hasSavedProfile(workspace) && preset.profile) {
         setProfile({
           name: preset.profile.name || '',
@@ -101,7 +123,9 @@ export function App() {
     const mergedPresets = presetDocs.map((doc) => ({
       ...doc,
       enabled:
-        presetToggles[doc.id] !== undefined ? presetToggles[doc.id] : doc.enabled,
+        presetToggles[doc.id] !== undefined
+          ? presetToggles[doc.id]
+          : doc.enabled,
     }));
     return [...mergedPresets, ...localContextDocs];
   }, [presetDocs, presetToggles, localContextDocs]);
@@ -155,6 +179,7 @@ export function App() {
     setCustomTemplates(next);
     storage.saveCustomTemplates(workspace, next);
     setSelectedTemplateId(template.id);
+    showNotice(exists ? 'Template updated.' : 'Saved custom template.');
   };
 
   const handleDeleteTemplate = (id: string) => {
@@ -162,13 +187,16 @@ export function App() {
     setCustomTemplates(next);
     storage.saveCustomTemplates(workspace, next);
     if (selectedTemplateId === id) {
-      setSelectedTemplateId(presetTemplates[0]?.id || 'builtin-two-internships');
+      setSelectedTemplateId(
+        presetTemplates[0]?.id || 'builtin-ultra-short-direct'
+      );
     }
+    showNotice('Deleted custom template.');
   };
 
   const handleUseTemplate = (id: string) => {
     setSelectedTemplateId(id);
-    setCurrentPage('compose');
+    navigate('compose');
   };
 
   const handleSaveProfile = (next: SenderProfile) => {
@@ -176,62 +204,37 @@ export function App() {
     setProfile(next);
   };
 
-  const handleSaveDraft = (draft: EmailDraft) => {
-    const updated = storage.upsertDraft(draft, workspace);
-    setDrafts(updated);
-    setActiveDraft(draft);
-  };
-
-  const handleOpenDraft = (draft: EmailDraft) => {
-    setActiveDraft(draft);
-    if (draft.templateId !== undefined) {
-      setSelectedTemplateId(draft.templateId);
-    }
-    setCurrentPage('compose');
-  };
-
-  const handleUpdateStatus = (id: string, status: DraftStatus) => {
-    const target = drafts.find((d) => d.id === id);
-    if (!target) return;
-    const updatedDraft: EmailDraft = {
-      ...target,
-      status,
-      updatedAt: new Date().toISOString(),
-    };
-    setDrafts(storage.upsertDraft(updatedDraft, workspace));
-  };
-
-  const handleDeleteDraft = (id: string) => {
-    setDrafts(storage.deleteDraft(id, workspace));
-    if (activeDraft?.id === id) {
-      setActiveDraft(null);
-    }
-  };
-
   const handleClearAll = () => {
     storage.clearAll(workspace);
     setProfile({ name: '', intro: '', link: '' });
-    setDrafts([]);
     setLocalContextDocs([]);
     setCustomTemplates([]);
     setPresetToggles({});
-    setSelectedTemplateId(presetTemplates[0]?.id || 'builtin-two-internships');
-    setActiveDraft(null);
+    setSelectedTemplateId(
+      presetTemplates[0]?.id || 'builtin-ultra-short-direct'
+    );
     setApiHealth(null);
   };
 
   return (
     <div className="min-h-screen bg-white flex flex-col text-neutral-900 selection:bg-neutral-900 selection:text-white">
       <Navigation
-        currentPage={currentPage}
-        onNavigate={setCurrentPage}
-        draftsCount={drafts.length}
-        apiHealth={apiHealth}
+        route={route}
         workspace={workspace}
+        apiHealth={apiHealth}
+        onNavigate={navigate}
+        onOpenSettings={() => setShowSettings(true)}
       />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-28 sm:pb-8">
-        {currentPage === 'compose' && (
+      <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
+        {route === 'storage' ? (
+          <StoragePage
+            templates={allTemplates}
+            onUseTemplate={handleUseTemplate}
+            onEditTemplate={(tpl) => setEditingTemplate(tpl)}
+            onNotify={showNotice}
+          />
+        ) : (
           <ComposePage
             workspace={workspace}
             profile={profile}
@@ -240,113 +243,82 @@ export function App() {
             templates={allTemplates}
             selectedTemplateId={selectedTemplateId}
             onSelectTemplateId={setSelectedTemplateId}
-            onOpenTemplates={() => setCurrentPage('templates')}
-            activeDraft={activeDraft}
+            onEditTemplate={(tpl) => setEditingTemplate(tpl)}
+            onOpenStorage={() => navigate('storage')}
             onToggleContextDoc={handleToggleContextDoc}
             onAddLocalContextDoc={handleAddLocalContextDoc}
             onDeleteLocalContextDoc={handleDeleteLocalContextDoc}
-            onSaveDraft={handleSaveDraft}
-            onClearActiveDraft={() => setActiveDraft(null)}
-            onNotify={showNotice}
-          />
-        )}
-
-        {currentPage === 'templates' && (
-          <TemplatesPage
-            templates={allTemplates}
-            selectedTemplateId={selectedTemplateId}
-            onSaveTemplate={handleSaveTemplate}
-            onDeleteTemplate={handleDeleteTemplate}
-            onUseTemplate={handleUseTemplate}
-            onNotify={showNotice}
-          />
-        )}
-
-        {currentPage === 'history' && (
-          <HistoryPage
-            drafts={drafts}
-            onOpenDraft={handleOpenDraft}
-            onUpdateStatus={handleUpdateStatus}
-            onDeleteDraft={handleDeleteDraft}
-            onNotify={showNotice}
-          />
-        )}
-
-        {currentPage === 'guide' && <GuidePage />}
-
-        {currentPage === 'settings' && (
-          <SettingsPage
-            workspace={workspace}
-            profile={profile}
-            apiHealth={apiHealth}
-            draftsCount={drafts.length}
-            onSaveProfile={handleSaveProfile}
-            onApiUrlChanged={setApiHealth}
-            onClearAll={handleClearAll}
             onNotify={showNotice}
           />
         )}
       </main>
 
       {notice && (
-        <div className="fixed bottom-20 sm:bottom-16 left-1/2 -translate-x-1/2 z-50 bg-neutral-900 text-white px-4 py-2.5 rounded-md shadow-modal text-xs font-mono flex items-center gap-2 animate-fadeIn max-w-[90vw]">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-neutral-900 text-white px-4 py-2.5 rounded-md shadow-modal text-xs font-mono flex items-center gap-2 animate-fadeIn max-w-[90vw]">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
           <span className="truncate">{notice}</span>
         </div>
       )}
 
-      <footer className="border-t border-line bg-white py-6 mt-auto">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-400">
-          <div className="flex items-center gap-2 flex-wrap justify-center">
+      {showSettings && (
+        <SettingsModal
+          workspace={workspace}
+          profile={profile}
+          apiHealth={apiHealth}
+          onClose={() => setShowSettings(false)}
+          onSaveProfile={handleSaveProfile}
+          onApiUrlChanged={setApiHealth}
+          onClearAll={handleClearAll}
+          onNotify={showNotice}
+        />
+      )}
+
+      {editingTemplate !== undefined && (
+        <TemplateEditorModal
+          initialTemplate={editingTemplate}
+          onClose={() => setEditingTemplate(undefined)}
+          onSave={handleSaveTemplate}
+          onDelete={handleDeleteTemplate}
+          onDuplicate={handleSaveTemplate}
+        />
+      )}
+
+      <footer className="border-t border-line bg-white py-5 mt-auto">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-400">
+          <div className="flex items-center gap-2">
             <span className="font-semibold text-neutral-700 lowercase">
               cold email max
             </span>
             <span>•</span>
             <span className="font-mono text-[11px] text-neutral-500">
-              {workspace === 'lakshman'
-                ? 'Workspace: /lakshman'
+              {workspace !== 'default'
+                ? `Workspace: /${workspace}`
                 : 'No login • Client-free keys'}
             </span>
           </div>
-          <div className="flex items-center gap-4 flex-wrap justify-center">
+          <div className="flex items-center gap-4">
             <button
-              onClick={() => setCurrentPage('compose')}
+              type="button"
+              onClick={() => navigate('compose')}
               className={`hover:text-neutral-900 transition-colors ${
-                currentPage === 'compose' ? 'text-neutral-900 font-medium' : ''
+                route === 'compose' ? 'text-neutral-900 font-medium' : ''
               }`}
             >
               Compose
             </button>
             <button
-              onClick={() => setCurrentPage('templates')}
+              type="button"
+              onClick={() => navigate('storage')}
               className={`hover:text-neutral-900 transition-colors ${
-                currentPage === 'templates' ? 'text-neutral-900 font-medium' : ''
+                route === 'storage' ? 'text-neutral-900 font-medium' : ''
               }`}
             >
-              Templates
+              /storage
             </button>
             <button
-              onClick={() => setCurrentPage('history')}
-              className={`hover:text-neutral-900 transition-colors ${
-                currentPage === 'history' ? 'text-neutral-900 font-medium' : ''
-              }`}
-            >
-              History
-            </button>
-            <button
-              onClick={() => setCurrentPage('guide')}
-              className={`hover:text-neutral-900 transition-colors ${
-                currentPage === 'guide' ? 'text-neutral-900 font-medium' : ''
-              }`}
-            >
-              Guide
-            </button>
-            <span className="text-neutral-300">|</span>
-            <button
-              onClick={() => setCurrentPage('settings')}
-              className={`hover:text-neutral-900 transition-colors ${
-                currentPage === 'settings' ? 'text-neutral-900 font-medium' : ''
-              }`}
+              type="button"
+              onClick={() => setShowSettings(true)}
+              className="hover:text-neutral-900 transition-colors"
             >
               Settings
             </button>

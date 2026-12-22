@@ -1,4 +1,5 @@
 import {
+  AppRoute,
   ContextDoc,
   EmailTemplate,
   ResumeAttachment,
@@ -33,19 +34,50 @@ export interface LoadedPreset {
   documents: ContextDoc[];
 }
 
+export function getAppBasePath(): string {
+  const base = import.meta.env.BASE_URL || '/';
+  return base.endsWith('/') ? base : `${base}/`;
+}
+
+export function detectRoute(): AppRoute {
+  const pathname = window.location.pathname || '';
+  const hash = (window.location.hash || '').toLowerCase();
+  if (/\/storage\/?$/i.test(pathname) || hash === '#storage' || hash === '#/storage') {
+    return 'storage';
+  }
+  return 'compose';
+}
+
 export function detectWorkspace(): WorkspaceId {
   const pathname = window.location.pathname || '';
   const hash = (window.location.hash || '').toLowerCase();
   if (/\/lakshman\/?$/i.test(pathname) || hash === '#lakshman' || hash === '#/lakshman') {
     return 'lakshman';
   }
+  if (/\/karthik\/?$/i.test(pathname) || hash === '#karthik' || hash === '#/karthik') {
+    return 'karthik';
+  }
   return 'default';
 }
 
-export async function loadLakshmanPreset(): Promise<LoadedPreset> {
-  const base = import.meta.env.BASE_URL || '/';
-  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
-  const presetRoot = `${normalizedBase}presets/lakshman/`;
+export function buildRouteUrl(route: AppRoute, workspace: WorkspaceId): string {
+  const base = getAppBasePath();
+  if (route === 'storage') {
+    return `${base}storage/`;
+  }
+  if (workspace === 'lakshman') return `${base}lakshman/`;
+  if (workspace === 'karthik') return `${base}karthik/`;
+  return base;
+}
+
+export async function loadWorkspacePreset(
+  workspace: WorkspaceId
+): Promise<LoadedPreset> {
+  if (workspace === 'default') {
+    return { profile: {}, resume: null, templates: [], documents: [] };
+  }
+
+  const presetRoot = `${getAppBasePath()}presets/${workspace}/`;
 
   try {
     const manifestRes = await fetch(`${presetRoot}manifest.json`, {
@@ -56,7 +88,9 @@ export async function loadLakshmanPreset(): Promise<LoadedPreset> {
     }
     const manifest = (await manifestRes.json()) as PresetManifest;
     const entries = Array.isArray(manifest.documents) ? manifest.documents : [];
-    const templateEntries = Array.isArray(manifest.templates) ? manifest.templates : [];
+    const templateEntries = Array.isArray(manifest.templates)
+      ? manifest.templates
+      : [];
 
     const [docs, resume, templates] = await Promise.all([
       Promise.all(

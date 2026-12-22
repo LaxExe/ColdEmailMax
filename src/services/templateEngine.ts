@@ -198,8 +198,16 @@ function fillAiSlotLocally(
       : `I've been focused on building fast, practical software.`;
   }
 
+  if (lower.includes('bump') || lower.includes('follow')) {
+    return extra
+      ? normalizeSentence(extra)
+      : `Still really interested in what ${company} is building.`;
+  }
+
   if (extra) return normalizeSentence(extra);
-  if (blurb) return `Really liked what ${company} is doing with ${blurb.charAt(0).toLowerCase() + blurb.slice(1)}.`;
+  if (blurb) {
+    return `Really liked what ${company} is doing with ${blurb.charAt(0).toLowerCase() + blurb.slice(1)}.`;
+  }
   return `Wanted to keep this brief and share a quick note on ${company}.`;
 }
 
@@ -242,7 +250,9 @@ export function serializeTemplateMarkdown(template: EmailTemplate): string {
   const lines = [
     '---',
     `name: ${template.name.trim() || 'Untitled template'}`,
-    template.description.trim() ? `description: ${template.description.trim()}` : '',
+    template.description.trim()
+      ? `description: ${template.description.trim()}`
+      : '',
     `subject: ${template.subject.trim() || 'quick question'}`,
     '---',
     '',
@@ -250,7 +260,6 @@ export function serializeTemplateMarkdown(template: EmailTemplate): string {
     '',
   ].filter((line, idx, arr) => {
     if (line !== '') return true;
-    // Preserve intentional single blank line after frontmatter and trailing newline
     return idx === arr.length - 1 || arr[idx - 1] === '---';
   });
 
@@ -259,8 +268,62 @@ export function serializeTemplateMarkdown(template: EmailTemplate): string {
 
 export const BUILTIN_TEMPLATES: EmailTemplate[] = [
   {
+    id: 'builtin-ultra-short-direct',
+    name: 'Ultra-Short Direct',
+    description: 'Under 55 words. Fast, plain, and easy to reply to from a phone.',
+    subject: '{{company}} — quick note',
+    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
+
+{{ai: 1 short, understated sentence mentioning what the company does}}
+
+{{ai: 1 brief sentence introducing me and why I am reaching out}}
+
+[fixed]Open to a quick 10-minute chat next week?
+
+Best,
+{{sender_name}}[/fixed]`,
+    source: 'builtin',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  },
+  {
+    id: 'builtin-coffee-chat',
+    name: 'Coffee Chat',
+    description: 'Warm, low-pressure note asking for a short 10–15 minute conversation.',
+    subject: 'quick chat re: {{company}}',
+    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
+
+{{ai: 1 natural opening line using Additional context if present, otherwise a short note about what the company does}}
+
+[fixed]I'm reaching out because I admire teams building thoughtfully and would love to learn from your experience.[/fixed]
+
+[fixed]Would you have 10 minutes for a quick chat next week?
+
+Thanks,
+{{sender_name}}[/fixed]`,
+    source: 'builtin',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  },
+  {
+    id: 'builtin-open-role',
+    name: 'Open Role Outreach',
+    description: 'Tailored note to a hiring manager or teammate after spotting an open role.',
+    subject: 'quick note on the role at {{company}}',
+    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
+
+{{ai: 1 short opening sentence mentioning the open role or team context}}
+
+{{ai: 1 brief line connecting 1-2 relevant highlights from my background or resume}}
+
+[fixed]Happy to send over anything helpful — open to a quick 10-minute intro chat?
+
+Best,
+{{sender_name}}[/fixed]`,
+    source: 'builtin',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  },
+  {
     id: 'builtin-two-internships',
-    name: 'Two-Internship Outreach',
+    name: 'Two-Internship / Student Outreach',
     description: 'AI hook + locked 2-internship credibility block + short 10-min chat ask.',
     subject: 'quick question re: {{company}}',
     content: `[fixed]Hi {{recipient_first_name}},[/fixed]
@@ -276,43 +339,25 @@ export const BUILTIN_TEMPLATES: EmailTemplate[] = [
 Best,
 {{sender_name}}[/fixed]`,
     source: 'builtin',
-    updatedAt: '2026-12-19T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-startup-ultra-short',
-    name: 'Startup Founder (Ultra-Short)',
-    description: 'Under 65 words. Brief AI hook followed by a tight fixed intro and direct ask.',
-    subject: '{{company}} — quick note',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 short, understated sentence mentioning what the company does}}
-
-[fixed]I'm a builder who ships quickly and likes working close to product. Worth a 10-minute intro chat?
-
-Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-19T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
   },
   {
     id: 'builtin-warm-trigger',
-    name: 'Warm Trigger (LinkedIn / News)',
-    description: 'Opens with a LinkedIn post, team hiring note, or news item, then ties in cleanly.',
+    name: 'LinkedIn Post / Warm Trigger',
+    description: 'Opens right away with a LinkedIn post, team hiring note, or recent news.',
     subject: 'saw your post re: {{company}}',
     content: `[fixed]Hi {{recipient_first_name}},[/fixed]
 
-{{ai: 1 concise opening sentence referencing the LinkedIn post, summer hiring, or open role from Additional context}}
+{{ai: 1 concise opening sentence referencing the LinkedIn post, team hiring, or update from Additional context}}
 
-[fixed]I've done two internships across full-stack and product engineering and have been keeping an eye on teams building cleanly.[/fixed]
-
-{{ai: 1 short line bridging why I'm reaching out right now}}
+{{ai: 1 short line tying my intro or experience to what they shared}}
 
 [fixed]If it makes sense to connect, would you be open to a brief chat this week?
 
 Thanks,
 {{sender_name}}[/fixed]`,
     source: 'builtin',
-    updatedAt: '2026-12-19T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
   },
   {
     id: 'builtin-feedback-question',
@@ -323,8 +368,6 @@ Thanks,
 
 {{ai: 1 light, specific sentence acknowledging what they built without overdoing it}}
 
-[fixed]I'm exploring similar problems after wrapping up two engineering internships.[/fixed]
-
 {{ai: 1 focused, easy-to-answer question tailored to the company or role}}
 
 [fixed]No worries if you're swamped — appreciate your time either way.
@@ -332,6 +375,42 @@ Thanks,
 Best,
 {{sender_name}}[/fixed]`,
     source: 'builtin',
-    updatedAt: '2026-12-19T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  },
+  {
+    id: 'builtin-engineering-peer',
+    name: 'Engineering Peer Note',
+    description: 'Concise peer-to-peer note for reaching out to engineers or founders directly.',
+    subject: 'quick hello from a fellow builder',
+    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
+
+{{ai: 1 brief, non-hype line about what caught my eye at {{company}}}}
+
+[fixed]I like keeping things simple and building fast, useful software end to end.[/fixed]
+
+{{ai: 1 short line on why I wanted to say hi or ask about their team}}
+
+[fixed]Best,
+{{sender_name}}[/fixed]`,
+    source: 'builtin',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  },
+  {
+    id: 'builtin-short-followup',
+    name: 'Short Follow-Up',
+    description: 'Clean 3-line bump sent 4–5 business days after the first email.',
+    subject: 're: {{company}}',
+    content: `[fixed]Hi {{recipient_first_name}},
+
+Quick bump in case this got buried.[/fixed]
+
+{{ai: 1 crisp sentence reiterating why I reached out or adding one light detail}}
+
+[fixed]No worries if now isn't the right time.
+
+Best,
+{{sender_name}}[/fixed]`,
+    source: 'builtin',
+    updatedAt: '2026-12-22T00:00:00.000Z',
   },
 ];
