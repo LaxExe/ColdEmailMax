@@ -1,21 +1,25 @@
-import React from 'react';
-import { Lock, Sparkles, Braces } from 'lucide-react';
+import React, { useState } from 'react';
+import { Lock, Sparkles, Braces, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface TemplateSystemExplainerProps {
   compact?: boolean;
 }
 
 const VARIABLES = [
+  '{{resume_link}}',
+  '{{github_url}}',
+  '{{website_url}}',
+  '{{linkedin_url}}',
   '{{recipient_first_name}}',
-  '{{recipient_name}}',
   '{{company}}',
   '{{sender_name}}',
-  '{{sender_link}}',
 ];
 
 export const TemplateSystemExplainer: React.FC<TemplateSystemExplainerProps> = ({
   compact = false,
 }) => {
+  const [showExample, setShowExample] = useState(false);
+
   return (
     <section className="bg-white rounded-md border border-line divide-y divide-line">
       <div className="px-4 py-3 bg-subtle/60 flex items-center justify-between gap-2">
@@ -52,7 +56,8 @@ export const TemplateSystemExplainer: React.FC<TemplateSystemExplainerProps> = (
           </div>
           <p className="text-xs text-neutral-600 leading-relaxed">
             Marks an editable slot. AI fills only this spot using the LinkedIn
-            profile, auto-scanned company info, additional context, and resume.
+            profile, auto-scanned company info, additional context, and best
+            matching resume highlights.
           </p>
         </div>
 
@@ -60,11 +65,11 @@ export const TemplateSystemExplainer: React.FC<TemplateSystemExplainerProps> = (
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-neutral-700">
             <Braces className="w-3 h-3" />
-            <span>Variables</span>
+            <span>Link &amp; text tags</span>
           </div>
           <p className="text-xs text-neutral-600 leading-relaxed">
-            Replaced automatically before sending — works inside both fixed and
-            regular lines.
+            Replaced automatically before sending. Add custom link tags anytime
+            in Settings.
           </p>
           <div className="flex flex-wrap gap-1 pt-0.5">
             {VARIABLES.map((token) => (
@@ -80,42 +85,58 @@ export const TemplateSystemExplainer: React.FC<TemplateSystemExplainerProps> = (
       </div>
 
       {!compact && (
-        <div className="p-4 bg-subtle/40 space-y-2">
-          <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
-            Example flow
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <pre className="p-3 rounded-md bg-white border border-line font-mono text-[11px] leading-relaxed text-neutral-800 overflow-x-auto whitespace-pre-wrap">{`[fixed]Hi {{recipient_first_name}},[/fixed]
+        <div className="bg-subtle/40">
+          <button
+            type="button"
+            onClick={() => setShowExample((prev) => !prev)}
+            className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-mono text-neutral-700 hover:text-neutral-900 hover:bg-subtle transition-colors"
+          >
+            <span className="font-medium">
+              {showExample ? 'Show less' : 'Show more'} · Example flow
+            </span>
+            {showExample ? (
+              <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
+            )}
+          </button>
+
+          {showExample && (
+            <div className="px-4 pb-4 pt-1 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs animate-fadeIn">
+              <pre className="p-3 rounded-md bg-white border border-line font-mono text-[11px] leading-relaxed text-neutral-800 overflow-x-auto whitespace-pre-wrap">{`[fixed]Hi {{recipient_first_name}},[/fixed]
 
 {{ai: 1 short natural opening hook}}
 
-[fixed]Open to a quick 10-min chat?
+[fixed]Resume: {{resume_link}}
+GitHub: {{github_url}}
+Open to a quick 10-min chat?
 Best, {{sender_name}}[/fixed]`}</pre>
-            <div className="space-y-1.5">
-              <div className="px-2.5 py-1.5 rounded-md border border-line border-l-4 border-l-neutral-900 bg-white">
-                <div className="text-[9px] font-mono font-semibold uppercase text-neutral-700">
-                  Fixed · Locked
+              <div className="space-y-1.5">
+                <div className="px-2.5 py-1.5 rounded-md border border-line border-l-4 border-l-neutral-900 bg-white">
+                  <div className="text-[9px] font-mono font-semibold uppercase text-neutral-700">
+                    Fixed · Locked
+                  </div>
+                  <div className="text-neutral-900">Hi Alex,</div>
                 </div>
-                <div className="text-neutral-900">Hi Alex,</div>
-              </div>
-              <div className="px-2.5 py-1.5 rounded-md border border-dashed border-amber-300 bg-amber-50/60">
-                <div className="text-[9px] font-mono font-semibold uppercase text-amber-800">
-                  AI Editable · Slot 1
+                <div className="px-2.5 py-1.5 rounded-md border border-dashed border-amber-300 bg-amber-50/60">
+                  <div className="text-[9px] font-mono font-semibold uppercase text-amber-800">
+                    AI Editable · Slot 1
+                  </div>
+                  <div className="text-amber-900">
+                    1 short natural opening hook
+                  </div>
                 </div>
-                <div className="text-amber-900">
-                  1 short natural opening hook
-                </div>
-              </div>
-              <div className="px-2.5 py-1.5 rounded-md border border-line border-l-4 border-l-neutral-900 bg-white">
-                <div className="text-[9px] font-mono font-semibold uppercase text-neutral-700">
-                  Fixed · Locked
-                </div>
-                <div className="text-neutral-900">
-                  Open to a quick 10-min chat? Best, Jordan
+                <div className="px-2.5 py-1.5 rounded-md border border-line border-l-4 border-l-neutral-900 bg-white">
+                  <div className="text-[9px] font-mono font-semibold uppercase text-neutral-700">
+                    Fixed · Locked
+                  </div>
+                  <div className="text-neutral-900">
+                    Resume / GitHub links + chat ask
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </section>

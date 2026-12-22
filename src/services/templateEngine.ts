@@ -6,6 +6,11 @@ export interface TemplateVariables {
   company: string;
   sender_name: string;
   sender_link: string;
+  resume_link: string;
+  github_url: string;
+  website_url: string;
+  linkedin_url: string;
+  customLinks?: Record<string, string>;
 }
 
 export interface LocalTemplateRenderInput {
@@ -16,6 +21,11 @@ export interface LocalTemplateRenderInput {
   senderName: string;
   senderIntro: string;
   senderLink: string;
+  resumeLink?: string;
+  githubUrl?: string;
+  websiteUrl?: string;
+  linkedinUrl?: string;
+  customLinks?: Record<string, string>;
   extraContext?: string;
   resumeContext?: string;
   preloadedContext?: string;
@@ -120,12 +130,28 @@ export function countTemplateSegments(content: string): {
 }
 
 export function interpolateVars(text: string, vars: TemplateVariables): string {
-  return text
+  const website = vars.website_url || vars.sender_link || '';
+  let result = text
     .replace(/\{\{\s*recipient_first_name\s*\}\}/gi, vars.recipient_first_name)
     .replace(/\{\{\s*recipient_name\s*\}\}/gi, vars.recipient_name)
     .replace(/\{\{\s*company\s*\}\}/gi, vars.company)
     .replace(/\{\{\s*sender_name\s*\}\}/gi, vars.sender_name)
-    .replace(/\{\{\s*sender_link\s*\}\}/gi, vars.sender_link);
+    .replace(/\{\{\s*sender_link\s*\}\}/gi, website)
+    .replace(/\{\{\s*resume_link\s*\}\}/gi, vars.resume_link || '')
+    .replace(/\{\{\s*github_url\s*\}\}/gi, vars.github_url || '')
+    .replace(/\{\{\s*website_url\s*\}\}/gi, website)
+    .replace(/\{\{\s*linkedin_url\s*\}\}/gi, vars.linkedin_url || '');
+
+  if (vars.customLinks) {
+    for (const [rawKey, value] of Object.entries(vars.customLinks)) {
+      const safeKey = rawKey.trim().replace(/[^a-zA-Z0-9_]/g, '');
+      if (!safeKey) continue;
+      const pattern = new RegExp(`\\{\\{\\s*${safeKey}\\s*\\}\\}`, 'gi');
+      result = result.replace(pattern, value || '');
+    }
+  }
+
+  return result;
 }
 
 function normalizeSentence(text: string): string {
@@ -333,7 +359,12 @@ export function renderTemplateLocally(
     recipient_name: input.recipientName.trim() || 'there',
     company: input.companyName.trim() || 'your team',
     sender_name: input.senderName.trim() || '[Your Name]',
-    sender_link: input.senderLink.trim(),
+    sender_link: input.websiteUrl?.trim() || input.senderLink.trim(),
+    resume_link: input.resumeLink?.trim() || '',
+    github_url: input.githubUrl?.trim() || '',
+    website_url: input.websiteUrl?.trim() || input.senderLink.trim(),
+    linkedin_url: input.linkedinUrl?.trim() || '',
+    customLinks: input.customLinks,
   };
 
   const segments = parseTemplateMarkdown(template.content);
@@ -378,151 +409,4 @@ export function serializeTemplateMarkdown(template: EmailTemplate): string {
   return lines.join('\n');
 }
 
-export const BUILTIN_TEMPLATES: EmailTemplate[] = [
-  {
-    id: 'builtin-ultra-short-direct',
-    name: 'Ultra-Short Direct',
-    description: 'Under 55 words. Fast, plain, and easy to reply to from a phone.',
-    subject: '{{company}} — quick note',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 short, understated sentence mentioning what the company does}}
-
-{{ai: 1 brief sentence introducing me and why I am reaching out}}
-
-[fixed]Open to a quick 10-minute chat next week?
-
-Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-coffee-chat',
-    name: 'Coffee Chat',
-    description: 'Warm, low-pressure note asking for a short 10–15 minute conversation.',
-    subject: 'quick chat re: {{company}}',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 natural opening line using Additional context if present, otherwise a short note about what the company does}}
-
-[fixed]I'm reaching out because I admire teams building thoughtfully and would love to learn from your experience.[/fixed]
-
-[fixed]Would you have 10 minutes for a quick chat next week?
-
-Thanks,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-open-role',
-    name: 'Open Role Outreach',
-    description: 'Tailored note to a hiring manager or teammate after spotting an open role.',
-    subject: 'quick note on the role at {{company}}',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 short opening sentence mentioning the open role or team context}}
-
-{{ai: 1 brief line connecting 1-2 relevant highlights from my background or resume}}
-
-[fixed]Happy to send over anything helpful — open to a quick 10-minute intro chat?
-
-Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-two-internships',
-    name: 'Two-Internship / Student Outreach',
-    description: 'AI hook + locked 2-internship credibility block + short 10-min chat ask.',
-    subject: 'quick question re: {{company}}',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 short natural opening hook using Additional context if present, otherwise a brief 1-line mention of what the company does}}
-
-[fixed]I've completed two software engineering internships and love shipping fast, practical products with small teams.[/fixed]
-
-{{ai: 1 brief sentence connecting my background to the company or role without hype}}
-
-[fixed]Open to a quick 10-minute chat next week?
-
-Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-warm-trigger',
-    name: 'LinkedIn Post / Warm Trigger',
-    description: 'Opens right away with a LinkedIn post, team hiring note, or recent news.',
-    subject: 'saw your post re: {{company}}',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 concise opening sentence referencing the LinkedIn post, team hiring, or update from Additional context}}
-
-{{ai: 1 short line tying my intro or experience to what they shared}}
-
-[fixed]If it makes sense to connect, would you be open to a brief chat this week?
-
-Thanks,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-feedback-question',
-    name: 'Quick Feedback / Question',
-    description: 'Low-pressure outreach asking one focused question instead of pitching.',
-    subject: 'quick question about {{company}}',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 light, specific sentence acknowledging what they built without overdoing it}}
-
-{{ai: 1 focused, easy-to-answer question tailored to the company or role}}
-
-[fixed]No worries if you're swamped — appreciate your time either way.
-
-Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-engineering-peer',
-    name: 'Engineering Peer Note',
-    description: 'Concise peer-to-peer note for reaching out to engineers or founders directly.',
-    subject: 'quick hello from a fellow builder',
-    content: `[fixed]Hi {{recipient_first_name}},[/fixed]
-
-{{ai: 1 brief, non-hype line about what caught my eye at {{company}}}}
-
-[fixed]I like keeping things simple and building fast, useful software end to end.[/fixed]
-
-{{ai: 1 short line on why I wanted to say hi or ask about their team}}
-
-[fixed]Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-short-followup',
-    name: 'Short Follow-Up',
-    description: 'Clean 3-line bump sent 4–5 business days after the first email.',
-    subject: 're: {{company}}',
-    content: `[fixed]Hi {{recipient_first_name}},
-
-Quick bump in case this got buried.[/fixed]
-
-{{ai: 1 crisp sentence reiterating why I reached out or adding one light detail}}
-
-[fixed]No worries if now isn't the right time.
-
-Best,
-{{sender_name}}[/fixed]`,
-    source: 'builtin',
-    updatedAt: '2026-12-22T00:00:00.000Z',
-  },
-];
+export const BUILTIN_TEMPLATES: EmailTemplate[] = [];

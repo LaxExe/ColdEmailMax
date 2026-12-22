@@ -1,8 +1,20 @@
 import React, { useState } from 'react';
-import { ApiHealth, SenderProfile, WorkspaceId } from '../types';
+import {
+  ApiHealth,
+  CustomLinkTag,
+  SenderProfile,
+  WorkspaceId,
+} from '../types';
 import { checkApiHealth } from '../services/api';
 import { storage } from '../services/storage';
-import { X, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  X,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 
 interface SettingsModalProps {
   workspace: WorkspaceId;
@@ -29,7 +41,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [name, setName] = useState(profile.name);
   const [intro, setIntro] = useState(profile.intro);
-  const [link, setLink] = useState(profile.link);
+  const [githubUrl, setGithubUrl] = useState(profile.githubUrl);
+  const [websiteUrl, setWebsiteUrl] = useState(profile.websiteUrl || profile.link);
+  const [linkedinUrl, setLinkedinUrl] = useState(profile.linkedinUrl);
+  const [resumeUrl, setResumeUrl] = useState(profile.resumeUrl);
+  const [customLinks, setCustomLinks] = useState<CustomLinkTag[]>(
+    profile.customLinks || []
+  );
+  const [newTagKey, setNewTagKey] = useState('');
+  const [newTagUrl, setNewTagUrl] = useState('');
 
   const [apiUrl, setApiUrl] = useState(() =>
     storage.getApiUrlOverride(workspace)
@@ -43,14 +63,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmText, setConfirmText] = useState('');
 
+  const handleAddCustomLink = () => {
+    const cleanKey = newTagKey
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const cleanUrl = newTagUrl.trim();
+    if (!cleanKey || !cleanUrl) return;
+    setCustomLinks((prev) => [
+      ...prev.filter((item) => item.key !== cleanKey),
+      { key: cleanKey, url: cleanUrl },
+    ]);
+    setNewTagKey('');
+    setNewTagUrl('');
+  };
+
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanWebsite = websiteUrl.trim();
     onSaveProfile({
       name: name.trim(),
       intro: intro.trim(),
-      link: link.trim(),
+      link: cleanWebsite,
+      githubUrl: githubUrl.trim(),
+      websiteUrl: cleanWebsite,
+      linkedinUrl: linkedinUrl.trim(),
+      resumeUrl: resumeUrl.trim(),
+      customLinks,
     });
-    onNotify('Profile saved locally.');
+    onNotify('Profile and link tags saved locally.');
   };
 
   const handleSaveAndTestApi = async (e: React.FormEvent) => {
@@ -101,7 +143,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onClearAll();
     setName('');
     setIntro('');
-    setLink('');
+    setGithubUrl('');
+    setWebsiteUrl('');
+    setLinkedinUrl('');
+    setResumeUrl('');
+    setCustomLinks([]);
     setApiUrl('');
     setTestResult(null);
     setIsConfirming(false);
@@ -141,10 +187,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="overflow-y-auto divide-y divide-line pb-safe">
-          {/* Sender Profile */}
+          {/* Sender Profile & Link Tags */}
           <form onSubmit={handleSaveProfile} className="p-4 space-y-3">
             <div className="text-xs font-semibold text-neutral-900">
-              Your intro
+              Your intro &amp; link tags
             </div>
             <div>
               <label className="block text-[11px] font-medium text-neutral-600 mb-1">
@@ -170,24 +216,139 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className={`${inputClass} resize-none`}
               />
             </div>
-            <div>
-              <label className="block text-[11px] font-medium text-neutral-600 mb-1">
-                Optional link
-              </label>
-              <input
-                type="text"
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-                placeholder="https://yoursite.com"
-                className={`${inputClass} font-mono`}
-              />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div>
+                <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                  GitHub URL{' '}
+                  <code className="text-[10px] text-neutral-400">
+                    &#123;&#123;github_url&#125;&#125;
+                  </code>
+                </label>
+                <input
+                  type="text"
+                  value={githubUrl}
+                  onChange={(e) => setGithubUrl(e.target.value)}
+                  placeholder="https://github.com/you"
+                  className={`${inputClass} font-mono text-xs`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                  Website URL{' '}
+                  <code className="text-[10px] text-neutral-400">
+                    &#123;&#123;website_url&#125;&#125;
+                  </code>
+                </label>
+                <input
+                  type="text"
+                  value={websiteUrl}
+                  onChange={(e) => setWebsiteUrl(e.target.value)}
+                  placeholder="https://yoursite.com"
+                  className={`${inputClass} font-mono text-xs`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                  LinkedIn URL{' '}
+                  <code className="text-[10px] text-neutral-400">
+                    &#123;&#123;linkedin_url&#125;&#125;
+                  </code>
+                </label>
+                <input
+                  type="text"
+                  value={linkedinUrl}
+                  onChange={(e) => setLinkedinUrl(e.target.value)}
+                  placeholder="https://linkedin.com/in/you"
+                  className={`${inputClass} font-mono text-xs`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-neutral-600 mb-1">
+                  Resume URL{' '}
+                  <code className="text-[10px] text-neutral-400">
+                    &#123;&#123;resume_link&#125;&#125;
+                  </code>
+                </label>
+                <input
+                  type="text"
+                  value={resumeUrl}
+                  onChange={(e) => setResumeUrl(e.target.value)}
+                  placeholder="https://.../resume.pdf"
+                  className={`${inputClass} font-mono text-xs`}
+                />
+              </div>
             </div>
-            <div className="flex justify-end">
+
+            {/* Custom Link Tags */}
+            <div className="pt-2 space-y-2 border-t border-line/60">
+              <div className="text-[11px] font-medium text-neutral-600">
+                Custom link tags
+              </div>
+
+              {customLinks.length > 0 && (
+                <div className="space-y-1.5">
+                  {customLinks.map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-subtle border border-line text-[11px] font-mono"
+                    >
+                      <span className="text-neutral-900 font-semibold flex-shrink-0">
+                        {`{{${item.key}}}`}
+                      </span>
+                      <span className="text-neutral-500 truncate flex-1">
+                        {item.url}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomLinks((prev) =>
+                            prev.filter((entry) => entry.key !== item.key)
+                          )
+                        }
+                        className="p-0.5 text-neutral-400 hover:text-red-600"
+                        title="Remove tag"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-1.5">
+                <input
+                  type="text"
+                  value={newTagKey}
+                  onChange={(e) => setNewTagKey(e.target.value)}
+                  placeholder="tag_name (e.g. demo_url)"
+                  className={`${inputClass} font-mono text-xs sm:w-40`}
+                />
+                <input
+                  type="text"
+                  value={newTagUrl}
+                  onChange={(e) => setNewTagUrl(e.target.value)}
+                  placeholder="https://..."
+                  className={`${inputClass} font-mono text-xs flex-1`}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomLink}
+                  disabled={!newTagKey.trim() || !newTagUrl.trim()}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md disabled:opacity-40 flex-shrink-0"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
               <button
                 type="submit"
                 className="px-3.5 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md transition-colors"
               >
-                Save profile
+                Save profile &amp; tags
               </button>
             </div>
           </form>
@@ -260,8 +421,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Clear local data
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Resets saved profile, API URL, and custom templates for this
-                  workspace.
+                  Resets saved profile, link tags, API URL, and custom templates
+                  for this workspace.
                 </p>
               </div>
               {!isConfirming && (

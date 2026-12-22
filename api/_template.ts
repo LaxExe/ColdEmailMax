@@ -10,6 +10,11 @@ export interface ServerTemplateVars {
   company: string;
   sender_name: string;
   sender_link: string;
+  resume_link: string;
+  github_url: string;
+  website_url: string;
+  linkedin_url: string;
+  customLinks?: Record<string, string>;
 }
 
 const TOKEN_REGEX =
@@ -65,12 +70,28 @@ export function interpolateTemplateVars(
   text: string,
   vars: ServerTemplateVars
 ): string {
-  return text
+  const website = vars.website_url || vars.sender_link || '';
+  let result = text
     .replace(/\{\{\s*recipient_first_name\s*\}\}/gi, vars.recipient_first_name)
     .replace(/\{\{\s*recipient_name\s*\}\}/gi, vars.recipient_name)
     .replace(/\{\{\s*company\s*\}\}/gi, vars.company)
     .replace(/\{\{\s*sender_name\s*\}\}/gi, vars.sender_name)
-    .replace(/\{\{\s*sender_link\s*\}\}/gi, vars.sender_link);
+    .replace(/\{\{\s*sender_link\s*\}\}/gi, website)
+    .replace(/\{\{\s*resume_link\s*\}\}/gi, vars.resume_link || '')
+    .replace(/\{\{\s*github_url\s*\}\}/gi, vars.github_url || '')
+    .replace(/\{\{\s*website_url\s*\}\}/gi, website)
+    .replace(/\{\{\s*linkedin_url\s*\}\}/gi, vars.linkedin_url || '');
+
+  if (vars.customLinks) {
+    for (const [rawKey, value] of Object.entries(vars.customLinks)) {
+      const safeKey = rawKey.trim().replace(/[^a-zA-Z0-9_]/g, '');
+      if (!safeKey) continue;
+      const pattern = new RegExp(`\\{\\{\\s*${safeKey}\\s*\\}\\}`, 'gi');
+      result = result.replace(pattern, value || '');
+    }
+  }
+
+  return result;
 }
 
 export function assembleTemplate(

@@ -9,6 +9,11 @@ const DEFAULT_PROFILE: SenderProfile = {
   name: '',
   intro: '',
   link: '',
+  githubUrl: '',
+  websiteUrl: '',
+  linkedinUrl: '',
+  resumeUrl: '',
+  customLinks: [],
 };
 
 function keyFor(workspace: WorkspaceId, name: string): string {
@@ -39,10 +44,27 @@ export const storage = {
       keyFor(workspace, 'profile'),
       DEFAULT_PROFILE
     );
+    const legacyLink = typeof data.link === 'string' ? data.link : '';
+    const websiteUrl =
+      typeof data.websiteUrl === 'string' ? data.websiteUrl : legacyLink;
+    const customLinks = Array.isArray(data.customLinks)
+      ? data.customLinks.filter(
+          (item): item is { key: string; url: string } =>
+            Boolean(item) &&
+            typeof item.key === 'string' &&
+            typeof item.url === 'string'
+        )
+      : [];
+
     return {
       name: typeof data.name === 'string' ? data.name : '',
       intro: typeof data.intro === 'string' ? data.intro : '',
-      link: typeof data.link === 'string' ? data.link : '',
+      link: legacyLink || websiteUrl,
+      githubUrl: typeof data.githubUrl === 'string' ? data.githubUrl : '',
+      websiteUrl,
+      linkedinUrl: typeof data.linkedinUrl === 'string' ? data.linkedinUrl : '',
+      resumeUrl: typeof data.resumeUrl === 'string' ? data.resumeUrl : '',
+      customLinks,
     };
   },
 

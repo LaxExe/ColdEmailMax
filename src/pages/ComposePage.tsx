@@ -404,6 +404,21 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               .join('\n\n')
           : '';
 
+      const customLinksMap: Record<string, string> = {};
+      for (const item of profile.customLinks || []) {
+        if (item.key.trim()) {
+          customLinksMap[item.key.trim()] = item.url.trim();
+        }
+      }
+
+      const resolvedResumeLink = customResume
+        ? profile.resumeUrl.trim() || customResume.fileName
+        : usePresetResume && presetResume
+        ? presetResume.pdfUrl ||
+          profile.resumeUrl.trim() ||
+          `${window.location.origin}${import.meta.env.BASE_URL}presets/${workspace}/resume.md`
+        : profile.resumeUrl.trim();
+
       const result = await generateColdEmail(
         {
           recipientName,
@@ -414,7 +429,13 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           companyBlurb,
           senderName: profile.name,
           senderIntro: profile.intro,
-          senderLink: profile.link,
+          senderLink: profile.websiteUrl || profile.link,
+          resumeLink: resolvedResumeLink || undefined,
+          githubUrl: profile.githubUrl || undefined,
+          websiteUrl: profile.websiteUrl || profile.link || undefined,
+          linkedinUrl: profile.linkedinUrl || undefined,
+          customLinks:
+            Object.keys(customLinksMap).length > 0 ? customLinksMap : undefined,
           extraContext: extraContext.trim() || undefined,
           contextTrigger: contextTrigger || undefined,
           preloadedContext: activePreloaded || undefined,
@@ -561,16 +582,70 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               </button>
             </div>
 
-            <input
-              id="recipient-name"
-              type="text"
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Full name (auto-filled from LinkedIn)"
-              className={inputClass}
-            />
+            <div className="flex items-center gap-2">
+              <input
+                id="recipient-email"
+                type="email"
+                value={recipientEmail}
+                onChange={(e) => setRecipientEmail(e.target.value)}
+                placeholder="Email address (optional)"
+                className={`${inputClass} font-mono`}
+              />
+              <button
+                type="button"
+                onClick={handleFindEmails}
+                disabled={isFinding}
+                className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors disabled:opacity-50"
+              >
+                {isFinding ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                <span>Find</span>
+              </button>
+            </div>
 
-            {/* Optional email & role toggle */}
+            {showCandidates && candidates.length > 0 && (
+              <div className="p-2.5 bg-subtle/60 border border-line rounded-md space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-mono text-neutral-500">
+                  <span>{domain}</span>
+                  {mxStatus !== null && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full font-medium ${
+                        mxStatus
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200/80'
+                      }`}
+                    >
+                      {mxStatus ? 'MX valid' : 'No MX'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {candidates.map((cand) => {
+                    const selected =
+                      recipientEmail.trim().toLowerCase() === cand.email;
+                    return (
+                      <button
+                        key={cand.email}
+                        type="button"
+                        onClick={() => setRecipientEmail(cand.email)}
+                        className={`px-2 py-1 text-[10px] font-mono rounded-md border transition-colors ${
+                          selected
+                            ? 'bg-neutral-900 text-white border-neutral-900'
+                            : 'bg-white text-neutral-700 border-line hover:border-neutral-400'
+                        }`}
+                      >
+                        {cand.email}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Optional name & role toggle */}
             <div className="space-y-2">
               <button
                 type="button"
@@ -582,84 +657,31 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 ) : (
                   <ChevronRight className="w-3 h-3" />
                 )}
-                <span>Email &amp; role (optional)</span>
-                {(recipientEmail.trim() || recipientRole.trim()) && !showOptionalPerson && (
-                  <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-subtle border border-line text-neutral-700 truncate max-w-[160px]">
-                    {[recipientRole.trim(), recipientEmail.trim()]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                )}
+                <span>Name &amp; role (optional)</span>
+                {(recipientName.trim() || recipientRole.trim()) &&
+                  !showOptionalPerson && (
+                    <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-subtle border border-line text-neutral-700 truncate max-w-[160px]">
+                      {[recipientName.trim(), recipientRole.trim()]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  )}
               </button>
 
               {showOptionalPerson && (
                 <div className="p-3 bg-subtle/60 border border-line rounded-md space-y-2.5">
                   <div>
-                    <label htmlFor="recipient-email" className={labelClass}>
-                      Email address (optional)
+                    <label htmlFor="recipient-name" className={labelClass}>
+                      Full name (optional — auto-filled from LinkedIn)
                     </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="recipient-email"
-                        type="email"
-                        value={recipientEmail}
-                        onChange={(e) => setRecipientEmail(e.target.value)}
-                        placeholder="alex@company.com"
-                        className={`${inputClass} bg-white font-mono`}
-                      />
-                      <button
-                        type="button"
-                        onClick={handleFindEmails}
-                        disabled={isFinding}
-                        className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-neutral-900 bg-white hover:bg-neutral-100 border border-line rounded-md transition-colors disabled:opacity-50"
-                      >
-                        {isFinding ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Search className="w-3.5 h-3.5" />
-                        )}
-                        <span>Find</span>
-                      </button>
-                    </div>
-
-                    {showCandidates && candidates.length > 0 && (
-                      <div className="mt-2 space-y-1.5">
-                        <div className="flex items-center justify-between text-[10px] font-mono text-neutral-500">
-                          <span>{domain}</span>
-                          {mxStatus !== null && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded-full font-medium ${
-                                mxStatus
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200/80'
-                              }`}
-                            >
-                              {mxStatus ? 'MX valid' : 'No MX'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {candidates.map((cand) => {
-                            const selected =
-                              recipientEmail.trim().toLowerCase() === cand.email;
-                            return (
-                              <button
-                                key={cand.email}
-                                type="button"
-                                onClick={() => setRecipientEmail(cand.email)}
-                                className={`px-2 py-1 text-[10px] font-mono rounded-md border transition-colors ${
-                                  selected
-                                    ? 'bg-neutral-900 text-white border-neutral-900'
-                                    : 'bg-white text-neutral-700 border-line hover:border-neutral-400'
-                                }`}
-                              >
-                                {cand.email}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                    <input
+                      id="recipient-name"
+                      type="text"
+                      value={recipientName}
+                      onChange={(e) => setRecipientName(e.target.value)}
+                      placeholder="Alex Rivera"
+                      className={`${inputClass} bg-white`}
+                    />
                   </div>
 
                   <div>
@@ -1031,83 +1053,103 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 )}
               </div>
             ) : (
-              <>
-                {presetResume && (
-                  <div className="px-2.5 py-2 bg-white border border-line rounded-md flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={usePresetResume}
-                        onChange={() => setUsePresetResume((prev) => !prev)}
-                        className="w-3.5 h-3.5 rounded border-line accent-neutral-900 flex-shrink-0 cursor-pointer"
-                      />
-                      <span className="text-xs font-medium text-neutral-900 truncate">
-                        {presetResume.fileName}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setViewingResume(presetResume)}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-neutral-600 hover:text-neutral-900 bg-subtle border border-line rounded transition-colors"
-                        title="View preloaded resume"
-                      >
-                        <Eye className="w-2.5 h-2.5" />
-                        <span>View</span>
-                      </button>
-                      {presetResume.pdfUrl && (
-                        <a
-                          href={presetResume.pdfUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-neutral-400 hover:text-neutral-900"
-                          title="Open preloaded PDF"
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (!presetResume) resumeInputRef.current?.click();
+                }}
+                onKeyDown={(e) => {
+                  if (!presetResume && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    resumeInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingResume(true);
+                }}
+                onDragLeave={() => setIsDraggingResume(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDraggingResume(false);
+                  const file = e.dataTransfer.files?.[0];
+                  void handleResumeFile(file);
+                }}
+                className={`p-3 rounded-md border border-dashed transition-colors ${
+                  isDraggingResume
+                    ? 'border-neutral-900 bg-neutral-100'
+                    : 'border-line bg-subtle/50 hover:bg-subtle hover:border-neutral-400'
+                } ${presetResume ? 'space-y-2.5' : 'py-4 text-center cursor-pointer'}`}
+              >
+                {presetResume ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={usePresetResume}
+                          onChange={() => setUsePresetResume((prev) => !prev)}
+                          className="w-3.5 h-3.5 rounded border-line accent-neutral-900 flex-shrink-0 cursor-pointer"
+                        />
+                        <FileText className="w-4 h-4 text-neutral-600 flex-shrink-0" />
+                        <span className="text-xs font-medium text-neutral-900 truncate">
+                          {presetResume.fileName}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingResume(presetResume);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-neutral-700 hover:text-neutral-900 bg-white border border-line rounded transition-colors"
+                          title="View preloaded resume"
                         >
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-subtle text-neutral-600">
-                        Preloaded
-                      </span>
+                          <Eye className="w-2.5 h-2.5" />
+                          <span>View</span>
+                        </button>
+                        {presetResume.pdfUrl && (
+                          <a
+                            href={presetResume.pdfUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-neutral-700 hover:text-neutral-900 bg-white border border-line rounded transition-colors"
+                            title="Open preloaded PDF"
+                          >
+                            <ExternalLink className="w-2.5 h-2.5" />
+                            <span>PDF</span>
+                          </a>
+                        )}
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-white text-neutral-600">
+                          Preloaded
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => resumeInputRef.current?.click()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      resumeInputRef.current?.click();
-                    }
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDraggingResume(true);
-                  }}
-                  onDragLeave={() => setIsDraggingResume(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDraggingResume(false);
-                    const file = e.dataTransfer.files?.[0];
-                    void handleResumeFile(file);
-                  }}
-                  className={`px-3 py-3.5 rounded-md border border-dashed text-center cursor-pointer transition-colors ${
-                    isDraggingResume
-                      ? 'border-neutral-900 bg-neutral-100'
-                      : 'border-line bg-subtle/50 hover:bg-subtle hover:border-neutral-400'
-                  }`}
-                >
-                  <Upload className="w-4 h-4 text-neutral-400 mx-auto mb-1" />
-                  <div className="text-xs font-medium text-neutral-700">
-                    {presetResume
-                      ? 'Drop custom resume to override'
-                      : 'Drop resume (PDF, TXT, MD) or click to upload'}
-                  </div>
-                </div>
-              </>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        resumeInputRef.current?.click();
+                      }}
+                      className="w-full pt-2 border-t border-line/70 flex items-center justify-center gap-1.5 text-[11px] font-mono text-neutral-500 hover:text-neutral-900 transition-colors"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Linked from /{workspace} · drop or click to replace</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4 text-neutral-400 mx-auto mb-1" />
+                    <div className="text-xs font-medium text-neutral-700">
+                      Drop resume (PDF, TXT, MD) or click to upload
+                    </div>
+                  </>
+                )}
+              </div>
             )}
 
             {/* Compact collapsible Preloaded context (/lakshman & /karthik) */}

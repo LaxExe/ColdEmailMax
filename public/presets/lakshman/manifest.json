@@ -2,19 +2,18 @@
   "profile": {
     "name": "Lakshman",
     "intro": "",
-    "link": ""
+    "link": "",
+    "githubUrl": "",
+    "websiteUrl": "",
+    "linkedinUrl": "",
+    "resumeUrl": ""
   },
   "resume": {
     "title": "Preloaded Resume",
     "file": "resume.md",
     "pdfUrl": ""
   },
-  "templates": [
-    {
-      "id": "lakshman-two-internships",
-      "file": "templates/two-internships.md"
-    }
-  ],
+  "templates": [],
   "documents": [
     {
       "id": "about",

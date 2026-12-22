@@ -16,6 +16,11 @@ interface GenerateEmailPayload {
   senderName?: string;
   senderIntro?: string;
   senderLink?: string;
+  resumeLink?: string;
+  githubUrl?: string;
+  websiteUrl?: string;
+  linkedinUrl?: string;
+  customLinks?: Record<string, string>;
   extraContext?: string;
   contextTrigger?: string | null;
   preloadedContext?: string;
@@ -147,7 +152,12 @@ export async function POST(request: Request): Promise<Response> {
         recipient_name: (payload.recipientName || '').trim() || 'there',
         company: (payload.companyName || '').trim() || 'your team',
         sender_name: (payload.senderName || '').trim() || '',
-        sender_link: (payload.senderLink || '').trim(),
+        sender_link: (payload.websiteUrl || payload.senderLink || '').trim(),
+        resume_link: (payload.resumeLink || '').trim(),
+        github_url: (payload.githubUrl || '').trim(),
+        website_url: (payload.websiteUrl || payload.senderLink || '').trim(),
+        linkedin_url: (payload.linkedinUrl || '').trim(),
+        customLinks: payload.customLinks,
       };
       const segments = parseTemplateSegments(payload.templateContent);
       const aiSlots = segments.filter((seg) => seg.type === 'ai');

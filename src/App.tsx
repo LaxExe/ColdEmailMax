@@ -39,9 +39,7 @@ export function App() {
   const [customTemplates, setCustomTemplates] = useState<EmailTemplate[]>(() =>
     storage.getCustomTemplates(workspace)
   );
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
-    'builtin-ultra-short-direct'
-  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [presetToggles, setPresetToggles] = useState<Record<string, boolean>>(
     () => storage.getPresetToggles(workspace)
   );
@@ -97,15 +95,21 @@ export function App() {
       setPresetResume(preset.resume);
       setPresetTemplates(preset.templates);
       if (preset.templates[0]) {
-        setSelectedTemplateId((prev) =>
-          prev === 'builtin-ultra-short-direct' ? preset.templates[0].id : prev
-        );
+        setSelectedTemplateId((prev) => prev || preset.templates[0].id);
       }
       if (!storage.hasSavedProfile(workspace) && preset.profile) {
+        const website = preset.profile.websiteUrl || preset.profile.link || '';
         setProfile({
           name: preset.profile.name || '',
           intro: preset.profile.intro || '',
-          link: preset.profile.link || '',
+          link: website,
+          githubUrl: preset.profile.githubUrl || '',
+          websiteUrl: website,
+          linkedinUrl: preset.profile.linkedinUrl || '',
+          resumeUrl: preset.profile.resumeUrl || '',
+          customLinks: Array.isArray(preset.profile.customLinks)
+            ? preset.profile.customLinks
+            : [],
         });
       }
     });
@@ -187,9 +191,7 @@ export function App() {
     setCustomTemplates(next);
     storage.saveCustomTemplates(workspace, next);
     if (selectedTemplateId === id) {
-      setSelectedTemplateId(
-        presetTemplates[0]?.id || 'builtin-ultra-short-direct'
-      );
+      setSelectedTemplateId(presetTemplates[0]?.id || '');
     }
     showNotice('Deleted custom template.');
   };
@@ -206,13 +208,20 @@ export function App() {
 
   const handleClearAll = () => {
     storage.clearAll(workspace);
-    setProfile({ name: '', intro: '', link: '' });
+    setProfile({
+      name: '',
+      intro: '',
+      link: '',
+      githubUrl: '',
+      websiteUrl: '',
+      linkedinUrl: '',
+      resumeUrl: '',
+      customLinks: [],
+    });
     setLocalContextDocs([]);
     setCustomTemplates([]);
     setPresetToggles({});
-    setSelectedTemplateId(
-      presetTemplates[0]?.id || 'builtin-ultra-short-direct'
-    );
+    setSelectedTemplateId(presetTemplates[0]?.id || '');
     setApiHealth(null);
   };
 
@@ -277,6 +286,7 @@ export function App() {
       {editingTemplate !== undefined && (
         <TemplateEditorModal
           initialTemplate={editingTemplate}
+          customTagKeys={(profile.customLinks || []).map((item) => item.key)}
           onClose={() => setEditingTemplate(undefined)}
           onSave={handleSaveTemplate}
           onDelete={handleDeleteTemplate}

@@ -2,19 +2,18 @@
   "profile": {
     "name": "Karthik",
     "intro": "",
-    "link": ""
+    "link": "",
+    "githubUrl": "",
+    "websiteUrl": "",
+    "linkedinUrl": "",
+    "resumeUrl": ""
   },
   "resume": {
     "title": "Preloaded Resume",
     "file": "resume.md",
     "pdfUrl": ""
   },
-  "templates": [
-    {
-      "id": "karthik-general-outreach",
-      "file": "templates/general-outreach.md"
-    }
-  ],
+  "templates": [],
   "documents": [
     {
       "id": "about",

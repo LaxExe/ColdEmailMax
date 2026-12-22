@@ -17,6 +17,7 @@ import {
 
 interface TemplateEditorModalProps {
   initialTemplate: EmailTemplate | null;
+  customTagKeys?: string[];
   onClose: () => void;
   onSave: (template: EmailTemplate) => void;
   onDelete?: (id: string) => void;
@@ -38,6 +39,7 @@ Best,
 
 export const TemplateEditorModal: React.FC<TemplateEditorModalProps> = ({
   initialTemplate,
+  customTagKeys = [],
   onClose,
   onSave,
   onDelete,
@@ -242,13 +244,16 @@ export const TemplateEditorModal: React.FC<TemplateEditorModalProps> = ({
                   <Sparkles className="w-3 h-3" />
                   <span>&#123;&#123;ai: ...&#125;&#125;</span>
                 </button>
-                {(
-                  [
-                    '{{recipient_first_name}}',
-                    '{{company}}',
-                    '{{sender_name}}',
-                  ] as const
-                ).map((token) => (
+                {[
+                  '{{resume_link}}',
+                  '{{github_url}}',
+                  '{{website_url}}',
+                  '{{linkedin_url}}',
+                  '{{recipient_first_name}}',
+                  '{{company}}',
+                  '{{sender_name}}',
+                  ...customTagKeys.map((key) => `{{${key}}}`),
+                ].map((token) => (
                   <button
                     key={token}
                     type="button"

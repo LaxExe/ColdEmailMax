@@ -137,7 +137,7 @@ export const StoragePage: React.FC<StoragePageProps> = ({
       {/* Template Grid */}
       {visibleTemplates.length === 0 ? (
         <div className="bg-white rounded-md border border-line p-8 text-center text-xs font-mono text-neutral-500">
-          No templates in this view yet.
+          No templates yet — click New template to create one.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

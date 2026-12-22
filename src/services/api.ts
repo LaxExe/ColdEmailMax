@@ -43,6 +43,11 @@ export interface GenerateEmailInput {
   senderName: string;
   senderIntro: string;
   senderLink: string;
+  resumeLink?: string;
+  githubUrl?: string;
+  websiteUrl?: string;
+  linkedinUrl?: string;
+  customLinks?: Record<string, string>;
   extraContext?: string;
   contextTrigger?: ContextTrigger;
   preloadedContext?: string;
@@ -182,6 +187,11 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
       senderName: input.senderName,
       senderIntro: input.senderIntro,
       senderLink: input.senderLink,
+      resumeLink: input.resumeLink,
+      githubUrl: input.githubUrl,
+      websiteUrl: input.websiteUrl,
+      linkedinUrl: input.linkedinUrl,
+      customLinks: input.customLinks,
       extraContext: input.extraContext,
       resumeContext: input.resumeContext,
       preloadedContext: input.preloadedContext,

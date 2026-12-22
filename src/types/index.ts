@@ -10,10 +10,20 @@ export type ContextTrigger = 'linkedin' | 'hiring' | 'open-role' | 'news' | null
 
 export type GenerationMode = 'ai' | 'template';
 
+export interface CustomLinkTag {
+  key: string;
+  url: string;
+}
+
 export interface SenderProfile {
   name: string;
   intro: string;
   link: string;
+  githubUrl: string;
+  websiteUrl: string;
+  linkedinUrl: string;
+  resumeUrl: string;
+  customLinks: CustomLinkTag[];
 }
 
 export interface ContextDoc {
