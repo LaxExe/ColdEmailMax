@@ -175,6 +175,7 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
   if (input.template) {
     return renderTemplateLocally(input.template, {
       recipientName: input.recipientName,
+      recipientRole: input.recipientRole,
       companyName:
         input.companyName || guessCompanyNameFromDomain(input.companyUrl) || '',
       companyBlurb: input.companyBlurb,
@@ -182,6 +183,8 @@ function buildTemplateEmail(input: GenerateEmailInput): { subject: string; body:
       senderIntro: input.senderIntro,
       senderLink: input.senderLink,
       extraContext: input.extraContext,
+      resumeContext: input.resumeContext,
+      preloadedContext: input.preloadedContext,
       goal: input.goal,
     });
   }

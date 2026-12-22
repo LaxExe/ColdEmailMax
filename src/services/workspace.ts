@@ -51,10 +51,10 @@ export function detectRoute(): AppRoute {
 export function detectWorkspace(): WorkspaceId {
   const pathname = window.location.pathname || '';
   const hash = (window.location.hash || '').toLowerCase();
-  if (/\/lakshman\/?$/i.test(pathname) || hash === '#lakshman' || hash === '#/lakshman') {
+  if (/\/lakshman(\/|$)/i.test(pathname) || hash === '#lakshman' || hash === '#/lakshman') {
     return 'lakshman';
   }
-  if (/\/karthik\/?$/i.test(pathname) || hash === '#karthik' || hash === '#/karthik') {
+  if (/\/karthik(\/|$)/i.test(pathname) || hash === '#karthik' || hash === '#/karthik') {
     return 'karthik';
   }
   return 'default';
@@ -63,6 +63,8 @@ export function detectWorkspace(): WorkspaceId {
 export function buildRouteUrl(route: AppRoute, workspace: WorkspaceId): string {
   const base = getAppBasePath();
   if (route === 'storage') {
+    if (workspace === 'lakshman') return `${base}lakshman/storage/`;
+    if (workspace === 'karthik') return `${base}karthik/storage/`;
     return `${base}storage/`;
   }
   if (workspace === 'lakshman') return `${base}lakshman/`;

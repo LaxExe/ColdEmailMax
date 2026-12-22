@@ -47,7 +47,11 @@ export const Navigation: React.FC<NavigationProps> = ({
               type="button"
               onClick={() => onNavigate('storage')}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-line hover:bg-subtle text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
-              title="Browse general templates (/storage)"
+              title={
+                workspace !== 'default'
+                  ? `Browse templates (/${workspace}/storage)`
+                  : 'Browse general templates (/storage)'
+              }
             >
               <LayoutTemplate className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Templates</span>

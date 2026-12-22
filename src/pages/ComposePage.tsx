@@ -46,6 +46,7 @@ import {
   Paperclip,
   X,
   Pencil,
+  Eye,
 } from 'lucide-react';
 
 interface ComposePageProps {
@@ -145,11 +146,13 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const [isDraggingResume, setIsDraggingResume] = useState(false);
   const [showResumeText, setShowResumeText] = useState(false);
 
-  const [showPreloaded, setShowPreloaded] = useState(false);
+  const [showPreloaded, setShowPreloaded] = useState(workspace !== 'default');
   const [expandedDocIds, setExpandedDocIds] = useState<Record<string, boolean>>({});
   const [addingContext, setAddingContext] = useState(false);
   const [newDocTitle, setNewDocTitle] = useState('');
   const [newDocContent, setNewDocContent] = useState('');
+  const [viewingResume, setViewingResume] = useState<ResumeAttachment | null>(null);
+  const [showContextModal, setShowContextModal] = useState(false);
 
   // Draft output
   const [subject, setSubject] = useState('');
@@ -869,7 +872,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                   onClick={onOpenStorage}
                   className="text-[11px] font-mono text-neutral-500 hover:text-neutral-900 underline"
                 >
-                  /storage
+                  {workspace !== 'default' ? `/${workspace}/storage` : '/storage'}
                 </button>
               </div>
             </div>
@@ -970,6 +973,15 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewingResume(customResume)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-neutral-600 hover:text-neutral-900 bg-white border border-line rounded transition-colors"
+                      title="View resume content"
+                    >
+                      <Eye className="w-2.5 h-2.5" />
+                      <span>View</span>
+                    </button>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neutral-900 text-white">
                       Custom
                     </span>
@@ -1034,6 +1046,15 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setViewingResume(presetResume)}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono text-neutral-600 hover:text-neutral-900 bg-subtle border border-line rounded transition-colors"
+                        title="View preloaded resume"
+                      >
+                        <Eye className="w-2.5 h-2.5" />
+                        <span>View</span>
+                      </button>
                       {presetResume.pdfUrl && (
                         <a
                           href={presetResume.pdfUrl}
@@ -1202,6 +1223,19 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                                   </button>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedDocIds((prev) => ({
+                                        ...prev,
+                                        [doc.id]: !prev[doc.id],
+                                      }))
+                                    }
+                                    className="p-0.5 text-neutral-400 hover:text-neutral-900 transition-colors"
+                                    title={expanded ? 'Hide context' : 'View context'}
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                  </button>
                                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-subtle text-neutral-500">
                                     {doc.source === 'preset' ? 'Preset' : 'Local'}
                                   </span>
@@ -1233,6 +1267,21 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 )}
               </div>
             )}
+            {/* View all active context sent to AI */}
+            {(activeResume ||
+              contextDocs.length > 0 ||
+              companyBlurb.trim() ||
+              extraContext.trim() ||
+              profile.intro.trim()) && (
+              <button
+                type="button"
+                onClick={() => setShowContextModal(true)}
+                className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-600 hover:text-neutral-900 underline pt-1"
+              >
+                <Eye className="w-3 h-3" />
+                <span>View all AI context</span>
+              </button>
+            )}
           </div>
 
           {/* Primary CTA */}
@@ -1253,10 +1302,10 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           </div>
         </section>
 
-        {/* Right Column: Sticky Draft Output */}
-        <section className="lg:col-span-7 lg:sticky lg:top-20 bg-white rounded-md border border-line divide-y divide-line">
-          <div className="px-4 py-3 flex items-center justify-between gap-2 bg-subtle/60">
-            <span className="text-xs font-semibold text-neutral-900 tracking-tight">
+        {/* Right Column: Unboxed Draft Output */}
+        <section className="lg:col-span-7 lg:sticky lg:top-20 lg:pl-4 space-y-4">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-line/60">
+            <span className="text-[11px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
               Draft
             </span>
             <div className="flex items-center gap-2">
@@ -1269,14 +1318,14 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               >
                 {wordCount} words
               </span>
-              <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-white text-neutral-600 border border-line uppercase">
+              <span className="text-[11px] font-mono font-medium text-neutral-500 uppercase">
                 {mode === 'ai' ? 'AI' : 'Template'}
               </span>
             </div>
           </div>
 
-          <div className="p-4 space-y-3">
-            <div className="flex items-center gap-2 text-xs pb-2 border-b border-line/70">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-xs pb-2 border-b border-line/60">
               <span className="font-mono text-neutral-400 w-12 flex-shrink-0">
                 To
               </span>
@@ -1285,7 +1334,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 pb-2 border-b border-line/70">
+            <div className="flex items-center gap-2 pb-2 border-b border-line/60">
               <label
                 htmlFor="draft-subject"
                 className="font-mono text-xs text-neutral-400 w-12 flex-shrink-0"
@@ -1298,25 +1347,25 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="quick question"
-                className="w-full text-xs sm:text-sm font-medium text-neutral-900 placeholder:text-neutral-300 focus:outline-none bg-transparent"
+                className="w-full text-sm font-medium text-neutral-900 placeholder:text-neutral-300 focus:outline-none bg-transparent border-0 p-0"
               />
             </div>
 
             <textarea
               id="draft-body"
-              rows={13}
+              rows={14}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder="Walk through steps 01–05 on the left, then hit Generate email."
-              className="w-full text-sm leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:outline-none bg-transparent resize-y min-h-[260px]"
+              className="w-full text-sm sm:text-[15px] leading-relaxed text-neutral-900 placeholder:text-neutral-400 focus:outline-none bg-transparent border-0 p-0 resize-y min-h-[280px]"
             />
           </div>
 
-          {/* Action Bar */}
-          <div className="px-4 py-3 bg-subtle/40 flex flex-wrap items-center justify-between gap-2">
+          {/* Clean Action Row */}
+          <div className="pt-3 border-t border-line/60 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {customResume && (
-                <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-mono text-neutral-700 bg-white border border-line rounded-md">
+                <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-mono text-neutral-700 bg-subtle border border-line rounded-md">
                   <Paperclip className="w-3 h-3 text-neutral-500" />
                   <span className="truncate max-w-[140px]">
                     Attach: {customResume.fileName}
@@ -1370,6 +1419,214 @@ export const ComposePage: React.FC<ComposePageProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Resume Preview Modal */}
+      {viewingResume && (
+        <div
+          className="fixed inset-0 z-50 bg-neutral-900/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn"
+          onClick={() => setViewingResume(null)}
+        >
+          <div
+            className="w-full sm:max-w-xl max-h-[85vh] bg-white rounded-t-2xl sm:rounded-lg border border-line shadow-modal flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2 bg-subtle/60 flex-shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-neutral-700 flex-shrink-0" />
+                <span className="text-sm font-semibold text-neutral-900 truncate">
+                  {viewingResume.fileName}
+                </span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-white text-neutral-600 uppercase">
+                  {viewingResume.source}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {viewingResume.pdfUrl && (
+                  <a
+                    href={viewingResume.pdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono text-neutral-700 bg-white border border-line rounded-md hover:bg-subtle"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Open PDF</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewingResume(null)}
+                  className="p-1 text-neutral-500 hover:text-neutral-900 rounded-md hover:bg-neutral-100"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1 pb-safe">
+              {viewingResume.content.trim() ? (
+                <pre className="text-xs font-mono text-neutral-800 whitespace-pre-wrap leading-relaxed">
+                  {viewingResume.content}
+                </pre>
+              ) : (
+                <p className="text-xs font-mono text-neutral-500">
+                  No text extracted from this file yet. Paste highlights in Step
+                  05 so AI can tailor the email to your resume.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full AI Context Viewer Modal */}
+      {showContextModal && (
+        <div
+          className="fixed inset-0 z-50 bg-neutral-900/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn"
+          onClick={() => setShowContextModal(false)}
+        >
+          <div
+            className="w-full sm:max-w-2xl max-h-[88vh] bg-white rounded-t-2xl sm:rounded-lg border border-line shadow-modal flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2 bg-subtle/60 flex-shrink-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-neutral-900">
+                  All AI Context
+                </h2>
+                {workspace !== 'default' && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-line text-neutral-600">
+                    @{workspace}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowContextModal(false)}
+                className="p-1 text-neutral-500 hover:text-neutral-900 rounded-md hover:bg-neutral-100"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto divide-y divide-line pb-safe">
+              {/* Target */}
+              <div className="p-4 space-y-1.5">
+                <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
+                  Target &amp; Company
+                </div>
+                <div className="text-xs text-neutral-800 space-y-1">
+                  <div>
+                    <span className="font-mono text-neutral-400">Person: </span>
+                    {recipientName.trim() || '—'}
+                    {recipientRole.trim() ? ` · ${recipientRole.trim()}` : ''}
+                  </div>
+                  <div>
+                    <span className="font-mono text-neutral-400">Company: </span>
+                    {companyName.trim() || companyUrl.trim() || '—'}
+                  </div>
+                  {companyBlurb.trim() && (
+                    <div className="text-neutral-600">{companyBlurb.trim()}</div>
+                  )}
+                </div>
+              </div>
+
+              {/* Additional context */}
+              {extraContext.trim() && (
+                <div className="p-4 space-y-1.5">
+                  <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
+                    Additional Context {contextTrigger ? `(${contextTrigger})` : ''}
+                  </div>
+                  <p className="text-xs text-neutral-800 whitespace-pre-wrap">
+                    {extraContext.trim()}
+                  </p>
+                </div>
+              )}
+
+              {/* Sender Profile */}
+              {(profile.name.trim() || profile.intro.trim()) && (
+                <div className="p-4 space-y-1.5">
+                  <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
+                    Profile &amp; Intro
+                  </div>
+                  <div className="text-xs text-neutral-800 space-y-1">
+                    {profile.name.trim() && <div>{profile.name.trim()}</div>}
+                    {profile.intro.trim() && (
+                      <div className="text-neutral-600">{profile.intro.trim()}</div>
+                    )}
+                    {profile.link.trim() && (
+                      <div className="font-mono text-[11px] text-neutral-500">
+                        {profile.link.trim()}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Active Resume */}
+              <div className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
+                    Active Resume
+                  </span>
+                  {activeResume && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-subtle text-neutral-600 uppercase">
+                      {activeResume.source}
+                    </span>
+                  )}
+                </div>
+                {activeResume ? (
+                  <pre className="text-xs font-mono text-neutral-800 whitespace-pre-wrap leading-relaxed bg-subtle border border-line rounded-md p-3 max-h-48 overflow-y-auto">
+                    {activeResume.content.trim() ||
+                      `Attached file: ${activeResume.fileName} (no extracted text yet)`}
+                  </pre>
+                ) : (
+                  <p className="text-xs font-mono text-neutral-400">
+                    No active resume.
+                  </p>
+                )}
+              </div>
+
+              {/* Context Docs */}
+              {workspace !== 'default' && (
+                <div className="p-4 space-y-2.5">
+                  <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
+                    Context Documents (
+                    {contextDocs.filter((d) => d.enabled).length}/
+                    {contextDocs.length} active)
+                  </div>
+                  {contextDocs.length === 0 ? (
+                    <p className="text-xs font-mono text-neutral-400">
+                      No context documents loaded.
+                    </p>
+                  ) : (
+                    contextDocs.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className={`rounded-md border border-line p-3 space-y-1 ${
+                          doc.enabled ? 'bg-white' : 'bg-subtle/50 opacity-60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-neutral-900">
+                            {doc.title}
+                          </span>
+                          <span className="text-[10px] font-mono text-neutral-500">
+                            {doc.enabled ? 'Active' : 'Off'} · {doc.source}
+                          </span>
+                        </div>
+                        <pre className="text-[11px] font-mono text-neutral-700 whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto">
+                          {doc.content || '(empty)'}
+                        </pre>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

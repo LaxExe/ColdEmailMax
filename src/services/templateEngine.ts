@@ -10,12 +10,15 @@ export interface TemplateVariables {
 
 export interface LocalTemplateRenderInput {
   recipientName: string;
+  recipientRole?: string;
   companyName: string;
   companyBlurb: string;
   senderName: string;
   senderIntro: string;
   senderLink: string;
   extraContext?: string;
+  resumeContext?: string;
+  preloadedContext?: string;
   goal: EmailGoal;
 }
 
@@ -131,6 +134,110 @@ function normalizeSentence(text: string): string {
   return `${trimmed.charAt(0).toUpperCase() + trimmed.slice(1)}.`;
 }
 
+const ROLE_DOMAIN_KEYWORDS = [
+  'frontend',
+  'backend',
+  'fullstack',
+  'full-stack',
+  'systems',
+  'distributed',
+  'infrastructure',
+  'infra',
+  'cloud',
+  'platform',
+  'ml',
+  'ai',
+  'llm',
+  'data',
+  'mobile',
+  'ios',
+  'android',
+  'react',
+  'typescript',
+  'python',
+  'go',
+  'rust',
+  'java',
+  'api',
+  'product',
+  'design',
+  'intern',
+  'internship',
+  'ship',
+  'built',
+];
+
+function extractCandidateLines(text: string): string[] {
+  if (!text.trim()) return [];
+  return text
+    .split(/\n+/)
+    .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
+    .filter((line) => {
+      if (line.length < 20 || line.length > 180) return false;
+      if (line.startsWith('#')) return false;
+      const lower = line.toLowerCase();
+      // Ignore starter placeholder instructions
+      if (
+        lower.startsWith('replace this file') ||
+        lower.startsWith('optional preset') ||
+        lower.startsWith('any updates pushed') ||
+        lower.startsWith('keep each bullet') ||
+        lower.startsWith('whenever no custom resume') ||
+        lower.startsWith('whenever you don\'t upload')
+      ) {
+        return false;
+      }
+      return true;
+    });
+}
+
+function tokenize(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9-]+/)
+      .filter((w) => w.length >= 3)
+  );
+}
+
+function pickBestContextSnippet(input: LocalTemplateRenderInput): string {
+  const combined = [input.resumeContext || '', input.preloadedContext || ''].join('\n');
+  const candidates = extractCandidateLines(combined);
+  if (candidates.length === 0) return '';
+
+  const targetTokens = tokenize(
+    [
+      input.recipientRole || '',
+      input.companyName || '',
+      input.companyBlurb || '',
+      input.extraContext || '',
+    ].join(' ')
+  );
+
+  let bestLine = '';
+  let bestScore = -1;
+
+  for (const line of candidates) {
+    const lineTokens = tokenize(line);
+    let score = 0;
+
+    for (const token of lineTokens) {
+      if (targetTokens.has(token)) {
+        score += 3;
+      } else if (ROLE_DOMAIN_KEYWORDS.includes(token)) {
+        score += 1;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestLine = line;
+    }
+  }
+
+  return bestScore > 0 ? bestLine.replace(/\.+$/, '') : '';
+}
+
 function fillAiSlotLocally(
   instruction: string,
   input: LocalTemplateRenderInput
@@ -140,6 +247,7 @@ function fillAiSlotLocally(
   const blurb = input.companyBlurb.trim().replace(/\.+$/, '');
   const extra = (input.extraContext || '').trim().replace(/\.+$/, '');
   const intro = input.senderIntro.trim().replace(/\.+$/, '');
+  const bestContext = pickBestContextSnippet(input);
 
   if (
     lower.includes('hook') ||
@@ -179,6 +287,9 @@ function fillAiSlotLocally(
     lower.includes('fit') ||
     lower.includes('why')
   ) {
+    if (bestContext) {
+      return `Given ${company}'s focus, this felt relevant: ${bestContext.charAt(0).toLowerCase() + bestContext.slice(1)}.`;
+    }
     if (blurb && extra) {
       const loweredBlurb = blurb.charAt(0).toLowerCase() + blurb.slice(1);
       return `What ${company} is doing (${loweredBlurb}) lines up closely with what I want to build next.`;
@@ -193,6 +304,7 @@ function fillAiSlotLocally(
   }
 
   if (lower.includes('intro') || lower.includes('about')) {
+    if (bestContext) return normalizeSentence(bestContext);
     return intro
       ? normalizeSentence(intro)
       : `I've been focused on building fast, practical software.`;

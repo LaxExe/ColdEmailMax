@@ -229,6 +229,7 @@ export function App() {
       <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
         {route === 'storage' ? (
           <StoragePage
+            workspace={workspace}
             templates={allTemplates}
             onUseTemplate={handleUseTemplate}
             onEditTemplate={(tpl) => setEditingTemplate(tpl)}
@@ -313,7 +314,7 @@ export function App() {
                 route === 'storage' ? 'text-neutral-900 font-medium' : ''
               }`}
             >
-              /storage
+              {workspace !== 'default' ? `/${workspace}/storage` : '/storage'}
             </button>
             <button
               type="button"

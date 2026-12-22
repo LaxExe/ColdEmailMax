@@ -107,11 +107,8 @@ export async function POST(request: Request): Promise<Response> {
     hasExtraContext
       ? '- Open the email right after the greeting using the Additional context as the natural hook (e.g. a LinkedIn post, team hiring, or open role), then flow smoothly into the 1-sentence intro and ask without repeating the company blurb awkwardly.'
       : '- Keep it standard and minimal-context — do not invent specific open roles or fake observations.',
-    hasPreloadedContext
-      ? '- From the sender background notes, pick only 1-2 directly relevant details. Never dump a full bio or resume.'
-      : '',
-    hasResumeContext
-      ? '- From the sender resume notes, reference at most 1-2 directly relevant skills or experiences naturally. Never recite the resume.'
+    hasPreloadedContext || hasResumeContext
+      ? '- Analyze the target role, company, and additional context, then select ONLY the 1-2 strongest, most directly relevant projects, internships, or skills from the provided background/resume notes. Ignore unrelated items and starter placeholder instructions. Never dump the full resume.'
       : '',
     '- One clear, low-friction call to action.',
     '- Subject line: 2 to 5 words, lowercase or natural sentence case.',
@@ -185,7 +182,7 @@ export async function POST(request: Request): Promise<Response> {
         '- NEVER rewrite or repeat the [FIXED] text — the server keeps it verbatim.',
         '- Plain text only, zero emojis, zero hype ("hope this finds you well", "thrilled", "synergy").',
         '- Keep every slot concise, natural, and understated so the full email stays tight.',
-        '- Reference at most 1-2 relevant details from background/resume notes.',
+        '- Reference at most 1-2 strongest, most directly relevant projects, internships, or skills from the background/resume notes that best match the target role and company. Ignore unrelated details and placeholder text.',
         `- Return ONLY valid JSON: {"subject": "...", "slots": ["<SLOT_0>", "<SLOT_1>", ...]} with exactly ${aiSlots.length} strings in "slots".`,
       ].join('\n');
 

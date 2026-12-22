@@ -13,7 +13,9 @@ Single-page guided cold email builder. Walk through 5 clean steps to generate a 
 | `/` | Open single-page guided cold email builder |
 | `/storage` | General & simple cold email template library + explainer of how `[fixed]` and `{{ai: ...}}` work |
 | `/lakshman` | Private workspace preloaded from `public/presets/lakshman/` |
+| `/lakshman/storage` | Lakshman's preset & custom templates + general starters |
 | `/karthik` | Private workspace preloaded from `public/presets/karthik/` |
+| `/karthik/storage` | Karthik's preset & custom templates + general starters |
 
 ## Guided 5-step flow
 
