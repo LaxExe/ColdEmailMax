@@ -8,6 +8,7 @@
     "linkedinUrl": "",
     "resumeUrl": ""
   },
+  "linksFile": "links.json",
   "resume": {
     "title": "Preloaded Resume",
     "file": "resume.md",

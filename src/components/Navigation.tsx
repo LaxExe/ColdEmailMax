@@ -76,7 +76,7 @@ export const Navigation: React.FC<NavigationProps> = ({
               }`}
             />
             <span className="text-[11px] font-mono font-medium text-neutral-700 whitespace-nowrap">
-              {isApiLive ? 'API Live' : 'Template'}
+              {isApiLive ? 'Gemini Live' : 'Template'}
             </span>
           </button>
 

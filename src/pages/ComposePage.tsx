@@ -254,7 +254,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     }
     setIsLookingUpLinkedIn(true);
     try {
-      const info = await lookupLinkedInProfile(recipientLinkedIn, workspace);
+      const info = await lookupLinkedInProfile(recipientLinkedIn);
       if (info.fullName) setRecipientName(info.fullName);
       if (info.role) setRecipientRole(info.role);
       if (info.companyName) setCompanyName(info.companyName);
@@ -263,26 +263,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       }
       if (info.email) setRecipientEmail(info.email);
 
-      if (info.enriched) {
-        onNotify(`Loaded profile via ${info.provider || 'API'}.`);
-        if (
-          !info.email &&
-          info.fullName &&
-          (info.companyDomain || info.companyUrl)
-        ) {
-          const emailResult = await findEmailCandidates(
-            info.fullName,
-            info.companyDomain || info.companyUrl || '',
-            workspace
-          );
-          setCandidates(emailResult.candidates);
-          setMxStatus(emailResult.hasMx);
-          setShowCandidates(true);
-          if (emailResult.candidates[0]) {
-            setRecipientEmail(emailResult.candidates[0].email);
-          }
-        }
-      } else if (info.notice) {
+      if (info.notice) {
         onNotify(info.notice);
       }
     } catch (err) {
@@ -301,11 +282,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     }
     setIsFinding(true);
     try {
-      const result = await findEmailCandidates(
-        recipientName,
-        companyUrl,
-        workspace
-      );
+      const result = await findEmailCandidates(recipientName, companyUrl);
       setCandidates(result.candidates);
       setMxStatus(result.hasMx);
       setShowCandidates(true);
@@ -1596,14 +1573,40 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                     {profile.intro.trim() && (
                       <div className="text-neutral-600">{profile.intro.trim()}</div>
                     )}
-                    {profile.link.trim() && (
-                      <div className="font-mono text-[11px] text-neutral-500">
-                        {profile.link.trim()}
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
+
+              {/* Links & Tags */}
+              <div className="p-4 space-y-2">
+                <div className="text-[10px] font-mono font-semibold uppercase tracking-wide text-neutral-500">
+                  Links &amp; Tags
+                  {workspace !== 'default'
+                    ? ` (public/presets/${workspace}/links.json)`
+                    : ''}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-mono">
+                  {[
+                    { key: 'github_url', url: profile.githubUrl },
+                    { key: 'website_url', url: profile.websiteUrl || profile.link },
+                    { key: 'linkedin_url', url: profile.linkedinUrl },
+                    { key: 'resume_link', url: profile.resumeUrl || presetResume?.pdfUrl || '' },
+                    ...(profile.customLinks || []),
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border border-line bg-subtle"
+                    >
+                      <span className="text-neutral-900 font-semibold flex-shrink-0">
+                        {`{{${item.key}}}`}
+                      </span>
+                      <span className="text-neutral-500 truncate">
+                        {item.url || '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
 
               {/* Active Resume */}
               <div className="p-4 space-y-1.5">

@@ -79,9 +79,7 @@ export function App() {
   };
 
   useEffect(() => {
-    const baseUrl = storage.getEffectiveApiBaseUrl(workspace);
-    if (!baseUrl) return;
-    checkApiHealth(baseUrl, workspace)
+    checkApiHealth(workspace)
       .then((health) => setApiHealth(health))
       .catch(() => setApiHealth(null));
   }, [workspace]);
@@ -97,19 +95,45 @@ export function App() {
       if (preset.templates[0]) {
         setSelectedTemplateId((prev) => prev || preset.templates[0].id);
       }
-      if (!storage.hasSavedProfile(workspace) && preset.profile) {
-        const website = preset.profile.websiteUrl || preset.profile.link || '';
-        setProfile({
-          name: preset.profile.name || '',
-          intro: preset.profile.intro || '',
-          link: website,
-          githubUrl: preset.profile.githubUrl || '',
-          websiteUrl: website,
-          linkedinUrl: preset.profile.linkedinUrl || '',
-          resumeUrl: preset.profile.resumeUrl || '',
-          customLinks: Array.isArray(preset.profile.customLinks)
+      if (preset.profile) {
+        const hasSaved = storage.hasSavedProfile(workspace);
+        setProfile((prev) => {
+          const presetWebsite =
+            preset.profile.websiteUrl || preset.profile.link || '';
+          const mergedWebsite =
+            (hasSaved ? prev.websiteUrl || prev.link : '') || presetWebsite;
+
+          // Merge preset custom tags underneath any browser-saved overrides
+          const presetTags = Array.isArray(preset.profile.customLinks)
             ? preset.profile.customLinks
-            : [],
+            : [];
+          const existingKeys = new Set(
+            (prev.customLinks || []).map((item) => item.key)
+          );
+          const mergedCustomLinks = [
+            ...(prev.customLinks || []),
+            ...presetTags.filter((item) => !existingKeys.has(item.key)),
+          ];
+
+          return {
+            name: (hasSaved ? prev.name : '') || preset.profile.name || '',
+            intro: (hasSaved ? prev.intro : '') || preset.profile.intro || '',
+            link: mergedWebsite,
+            githubUrl:
+              (hasSaved ? prev.githubUrl : '') ||
+              preset.profile.githubUrl ||
+              '',
+            websiteUrl: mergedWebsite,
+            linkedinUrl:
+              (hasSaved ? prev.linkedinUrl : '') ||
+              preset.profile.linkedinUrl ||
+              '',
+            resumeUrl:
+              (hasSaved ? prev.resumeUrl : '') ||
+              preset.profile.resumeUrl ||
+              '',
+            customLinks: mergedCustomLinks,
+          };
         });
       }
     });
@@ -277,7 +301,7 @@ export function App() {
           apiHealth={apiHealth}
           onClose={() => setShowSettings(false)}
           onSaveProfile={handleSaveProfile}
-          onApiUrlChanged={setApiHealth}
+          onApiHealthChanged={setApiHealth}
           onClearAll={handleClearAll}
           onNotify={showNotice}
         />

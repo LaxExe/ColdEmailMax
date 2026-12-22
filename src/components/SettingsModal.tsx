@@ -5,7 +5,10 @@ import {
   SenderProfile,
   WorkspaceId,
 } from '../types';
-import { checkApiHealth } from '../services/api';
+import {
+  GEMINI_PRIMARY_MODEL,
+  testGeminiApiKey,
+} from '../services/api';
 import { storage } from '../services/storage';
 import {
   X,
@@ -14,6 +17,8 @@ import {
   AlertCircle,
   Plus,
   Trash2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -22,7 +27,7 @@ interface SettingsModalProps {
   apiHealth: ApiHealth | null;
   onClose: () => void;
   onSaveProfile: (profile: SenderProfile) => void;
-  onApiUrlChanged: (health: ApiHealth | null) => void;
+  onApiHealthChanged: (health: ApiHealth | null) => void;
   onClearAll: () => void;
   onNotify: (message: string) => void;
 }
@@ -35,7 +40,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   apiHealth,
   onClose,
   onSaveProfile,
-  onApiUrlChanged,
+  onApiHealthChanged,
   onClearAll,
   onNotify,
 }) => {
@@ -51,9 +56,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newTagKey, setNewTagKey] = useState('');
   const [newTagUrl, setNewTagUrl] = useState('');
 
-  const [apiUrl, setApiUrl] = useState(() =>
-    storage.getApiUrlOverride(workspace)
+  const [geminiKey, setGeminiKey] = useState(() =>
+    storage.getGeminiApiKey(workspace)
   );
+  const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
@@ -95,44 +101,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onNotify('Profile and link tags saved locally.');
   };
 
-  const handleSaveAndTestApi = async (e: React.FormEvent) => {
+  const handleSaveAndTestKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = apiUrl.trim().replace(/\/+$/, '');
-    storage.saveApiUrlOverride(cleaned, workspace);
+    const cleaned = geminiKey.trim();
 
     if (!cleaned) {
-      setTestResult({ ok: true, message: 'Cleared — using template mode.' });
-      onApiUrlChanged(null);
+      storage.saveGeminiApiKey('', workspace);
+      onApiHealthChanged(null);
+      setTestResult({ ok: true, message: 'Removed key — using template mode.' });
       return;
     }
 
     setTesting(true);
     setTestResult(null);
     try {
-      const health = await checkApiHealth(cleaned, workspace);
-      onApiUrlChanged(health);
-      if (health?.ok && health.configured) {
-        setTestResult({
-          ok: true,
-          message: `Connected — AI provider: ${health.aiProvider}`,
-        });
-      } else if (health?.ok) {
-        setTestResult({
-          ok: true,
-          message: 'Backend reached, but no AI API key is set on the server yet.',
-        });
-      } else {
-        setTestResult({ ok: false, message: 'Unexpected health response.' });
-      }
+      const result = await testGeminiApiKey(cleaned);
+      storage.saveGeminiApiKey(cleaned, workspace);
+      onApiHealthChanged({
+        ok: true,
+        configured: true,
+        model: result.model,
+        source: 'browser',
+      });
+      setTestResult({
+        ok: true,
+        message: `Connected (${result.model})`,
+      });
     } catch (err) {
-      onApiUrlChanged(null);
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : 'Failed to reach API.',
+        message:
+          err instanceof Error ? err.message : 'Failed to verify Gemini key.',
       });
     } finally {
       setTesting(false);
     }
+  };
+
+  const handleRemoveKey = () => {
+    storage.saveGeminiApiKey('', workspace);
+    setGeminiKey('');
+    onApiHealthChanged(null);
+    setTestResult({ ok: true, message: 'Key removed from this browser.' });
   };
 
   const canDelete = confirmText.trim().toLowerCase() === CONFIRM_WORD;
@@ -148,7 +158,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setLinkedinUrl('');
     setResumeUrl('');
     setCustomLinks([]);
-    setApiUrl('');
+    setGeminiKey('');
     setTestResult(null);
     setIsConfirming(false);
     setConfirmText('');
@@ -353,11 +363,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </form>
 
-          {/* Backend API */}
-          <form onSubmit={handleSaveAndTestApi} className="p-4 space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Gemini API (GitHub Pages client-local key) */}
+          <form onSubmit={handleSaveAndTestKey} className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-neutral-900">
-                Backend API (server-side keys)
+                Gemini API ({GEMINI_PRIMARY_MODEL})
               </span>
               <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-700">
                 <span
@@ -368,27 +378,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}
                 />
                 {apiHealth?.ok && apiHealth?.configured
-                  ? apiHealth.aiProvider
+                  ? apiHealth.source === 'local-env'
+                    ? 'local .env'
+                    : apiHealth.model
                   : 'Template mode'}
               </span>
             </div>
+
             <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={apiUrl}
-                onChange={(e) => setApiUrl(e.target.value)}
-                placeholder="https://your-api-proxy.vercel.app"
-                className={`${inputClass} font-mono`}
-              />
+              <div className="relative flex-1">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={geminiKey}
+                  onChange={(e) => setGeminiKey(e.target.value)}
+                  placeholder="AIza... (stored only in this browser)"
+                  autoComplete="off"
+                  className={`${inputClass} font-mono pr-9`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-900"
+                  aria-label={showKey ? 'Hide key' : 'Show key'}
+                >
+                  {showKey ? (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={testing}
-                className="flex-shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-900 bg-subtle hover:bg-neutral-100 border border-line rounded-md transition-colors disabled:opacity-50"
+                className="flex-shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md transition-colors disabled:opacity-50"
               >
                 {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Test</span>
+                <span>Save &amp; test</span>
               </button>
             </div>
+
+            {storage.getGeminiApiKey(workspace) && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleRemoveKey}
+                  className="text-[11px] font-mono text-neutral-500 hover:text-red-600 underline"
+                >
+                  Remove saved key
+                </button>
+              </div>
+            )}
+
             {testResult && (
               <div
                 className={`flex items-center gap-2 text-xs font-mono px-3 py-2 rounded-md border ${
@@ -405,11 +446,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>{testResult.message}</span>
               </div>
             )}
+
             <p className="text-[11px] text-neutral-500 leading-relaxed">
-              AI keys (<code className="text-neutral-700">GEMINI_API_KEY</code>,{' '}
-              <code className="text-neutral-700">OPENAI_API_KEY</code>,{' '}
-              <code className="text-neutral-700">ANTHROPIC_API_KEY</code>) stay
-              strictly on the server.
+              Uses Google&apos;s cheapest Flash-Lite model (
+              <code className="text-neutral-700">gemini-3.5-flash-lite</code>,
+              with <code className="text-neutral-700">gemini-2.5-flash-lite</code>{' '}
+              fallback). Your key stays strictly in this browser&apos;s{' '}
+              <code className="text-neutral-700">localStorage</code> —{' '}
+              <code className="text-neutral-700">.env</code> is never committed
+              or exposed on GitHub Pages.
             </p>
           </form>
 
@@ -421,8 +466,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Clear local data
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Resets saved profile, link tags, API URL, and custom templates
-                  for this workspace.
+                  Resets saved profile, link tags, Gemini key, and custom
+                  templates for this workspace.
                 </p>
               </div>
               {!isConfirming && (

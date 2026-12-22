@@ -115,40 +115,34 @@ export const storage = {
     safeWrite(keyFor(workspace, 'templates'), templates);
   },
 
-  getApiUrlOverride(workspace: WorkspaceId = 'default'): string {
+  getGeminiApiKey(workspace: WorkspaceId = 'default'): string {
     try {
       return (
-        window.localStorage.getItem(keyFor(workspace, 'api-url')) || ''
+        window.localStorage.getItem(keyFor(workspace, 'gemini-key')) || ''
       ).trim();
     } catch {
       return '';
     }
   },
 
-  saveApiUrlOverride(url: string, workspace: WorkspaceId = 'default'): void {
+  saveGeminiApiKey(key: string, workspace: WorkspaceId = 'default'): void {
     try {
-      const cleaned = url.trim().replace(/\/+$/, '');
+      const cleaned = key.trim();
       if (cleaned) {
-        window.localStorage.setItem(keyFor(workspace, 'api-url'), cleaned);
+        window.localStorage.setItem(keyFor(workspace, 'gemini-key'), cleaned);
       } else {
-        window.localStorage.removeItem(keyFor(workspace, 'api-url'));
+        window.localStorage.removeItem(keyFor(workspace, 'gemini-key'));
       }
     } catch {
       // Ignore storage errors
     }
   },
 
-  getEffectiveApiBaseUrl(workspace: WorkspaceId = 'default'): string {
-    const override = storage.getApiUrlOverride(workspace);
-    if (override) return override;
-    const envUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
-    return envUrl.replace(/\/+$/, '');
-  },
-
   clearAll(workspace: WorkspaceId = 'default'): void {
     try {
       window.localStorage.removeItem(keyFor(workspace, 'profile'));
       window.localStorage.removeItem(keyFor(workspace, 'api-url'));
+      window.localStorage.removeItem(keyFor(workspace, 'gemini-key'));
       window.localStorage.removeItem(keyFor(workspace, 'local-context'));
       window.localStorage.removeItem(keyFor(workspace, 'preset-toggles'));
       window.localStorage.removeItem(keyFor(workspace, 'templates'));

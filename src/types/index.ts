@@ -66,6 +66,7 @@ export interface EmailCandidate {
 
 export interface ApiHealth {
   ok: boolean;
-  aiProvider: 'gemini' | 'openai' | 'anthropic' | null;
   configured: boolean;
+  model: string;
+  source: 'browser' | 'local-env' | null;
 }

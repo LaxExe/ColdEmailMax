@@ -1,6 +1,7 @@
 import {
   AppRoute,
   ContextDoc,
+  CustomLinkTag,
   EmailTemplate,
   ResumeAttachment,
   SenderProfile,
@@ -8,8 +9,17 @@ import {
 } from '../types';
 import { parseFrontmatter } from './templateEngine';
 
+interface PresetLinksFile {
+  github_url?: string;
+  website_url?: string;
+  linkedin_url?: string;
+  resume_link?: string;
+  custom_tags?: Array<{ key?: string; url?: string }>;
+}
+
 interface PresetManifest {
   profile?: Partial<SenderProfile>;
+  linksFile?: string;
   resume?: {
     title?: string;
     file?: string;
@@ -93,8 +103,9 @@ export async function loadWorkspacePreset(
     const templateEntries = Array.isArray(manifest.templates)
       ? manifest.templates
       : [];
+    const linksFile = manifest.linksFile || 'links.json';
 
-    const [docs, resume, templates] = await Promise.all([
+    const [docs, resume, templates, linksData] = await Promise.all([
       Promise.all(
         entries.map(async (entry): Promise<ContextDoc | null> => {
           try {
@@ -156,10 +167,65 @@ export async function loadWorkspacePreset(
           }
         })
       ),
+      (async (): Promise<PresetLinksFile | null> => {
+        try {
+          const linksRes = await fetch(`${presetRoot}${linksFile}`, {
+            cache: 'no-cache',
+          });
+          if (!linksRes.ok) return null;
+          return (await linksRes.json()) as PresetLinksFile;
+        } catch {
+          return null;
+        }
+      })(),
     ]);
 
+    const presetCustomTags: CustomLinkTag[] = Array.isArray(
+      linksData?.custom_tags
+    )
+      ? linksData!.custom_tags
+          .filter(
+            (item): item is { key: string; url: string } =>
+              Boolean(item?.key?.trim()) && Boolean(item?.url?.trim())
+          )
+          .map((item) => ({
+            key: item.key
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9_]/g, '_')
+              .replace(/^_+|_+$/g, ''),
+            url: item.url.trim(),
+          }))
+          .filter((item) => item.key && item.url)
+      : [];
+
+    const baseProfile = manifest.profile || {};
+    const websiteUrl =
+      linksData?.website_url?.trim() ||
+      baseProfile.websiteUrl?.trim() ||
+      baseProfile.link?.trim() ||
+      '';
+
+    const mergedProfile: Partial<SenderProfile> = {
+      ...baseProfile,
+      githubUrl:
+        linksData?.github_url?.trim() || baseProfile.githubUrl?.trim() || '',
+      websiteUrl,
+      link: websiteUrl,
+      linkedinUrl:
+        linksData?.linkedin_url?.trim() ||
+        baseProfile.linkedinUrl?.trim() ||
+        '',
+      resumeUrl:
+        linksData?.resume_link?.trim() ||
+        manifest.resume?.pdfUrl?.trim() ||
+        baseProfile.resumeUrl?.trim() ||
+        '',
+      customLinks: presetCustomTags,
+    };
+
     return {
-      profile: manifest.profile || {},
+      profile: mergedProfile,
       resume,
       templates: templates.filter((tpl): tpl is EmailTemplate => tpl !== null),
       documents: docs.filter((doc): doc is ContextDoc => doc !== null),
