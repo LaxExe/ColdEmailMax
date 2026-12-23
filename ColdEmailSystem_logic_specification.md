@@ -93,7 +93,7 @@ VERIFY: fail, round 1 attempt 3 -> RESTART -> PLAN (round 2)
 VERIFY: fail, round 2 attempt 3 -> BLOCKED
 BLOCKED: user edits or adds facts -> VERIFY or EXTRACT
 BLOCKED: cancel -> END
-CONFIRM: confirm -> SEND -> LOG -> END
+CONFIRM: confirm -> SEND -> END
 CONFIRM: edit -> VERIFY
 CONFIRM: cancel -> END
 ```
@@ -191,7 +191,6 @@ Deterministic checks (code):
 | D4 | subject and body are non-empty and required slots are present |
 | D5 | the email mentions an attached resume if, and only if, RESUME\_FILE is attached |
 | D6 | every link exactly matches a USER\_PROFILE link |
-| D7 | no earlier send to this recipient is logged; if one is, require explicit acknowledgment |
 
 Judgment checks (a separate AI call that did not write the draft, given DRAFT, CLUES, USER\_PROFILE, USER\_ABOUT, USER\_PROJECTS, GOALS\_FILE, RESUME\_FILE and USER\_REASON):
 
@@ -238,25 +237,26 @@ The reviewer returns REPORT. For each failure it gives the slot, reason and a co
 - New facts from the user reset the round and attempt counts.
 - After round 2 fails, enter BLOCKED: show the best draft and each failed check, and ask for what would fix it. It cannot be confirmed or sent.
 
-## 12. CONFIRM and SEND
+## 12. Output format
 
-Show: sender, recipient, subject, full body, attachment name (or none), inferred, defaulted and AI\_SUGGESTED values (the user can remove any), the hook with its source, and any skill mismatch. Offer Confirm, Edit and Cancel.
+When a draft passes VERIFY, output the email as one JSON object in exactly this shape:
 
-- Confirm applies only to the exact version shown.
-- Edit: apply the user’s text as written, then run VERIFY. Do not silently rewrite it. Report failures with suggested fixes. A user statement about themselves counts as a user-supplied fact. Sending still needs a passing draft and a new confirmation.
-- Cancel: send nothing.
-- Adding, removing or replacing RESUME\_FILE: update the resume slot, run VERIFY and require a new confirmation.
-- SEND once through the user’s connected email account.
-- If delivery status is unknown, do not retry automatically. Ask the user to check the sent folder.
-- On a clear failure, report it and require a new confirmation before retrying.
+```json
+{
+  "subject": "",
+  "body": ""
+}
+```
 
-## 13. LOG and learning
+- Use only the keys `subject` and `body`, both non-empty strings.
+- Output valid JSON only: no code fences or text around it.
+- `subject` has no “Subject:” prefix.
+- `body` runs from the greeting to the last sign-off link, with line breaks written as `\n`.
+- Replace every template tag and `{{ai: ...}}` slot before output.
+- A resume is attached separately and is not part of the JSON.
+- At CONFIRM, show this subject and body with the recipient, the attachment (if any) and any AI\_SUGGESTED content. Keep those notes outside the JSON.
 
-- LOG: company, recipient, subject, body, time sent, send status, reply received, and whether the draft passed first time. Use these to compare subjects and asks, and to improve planning when one check keeps failing.
-- User edits apply to the current email only. Change standing rules or USER\_PROFILE only when the user says so.
-- The system never sends follow-ups on its own. A follow-up, if requested, is a new draft that passes VERIFY and CONFIRM.
-
-## 14. Acceptance tests
+## 13. Acceptance tests
 
 | Case | Expected result |
 | --- | --- |
@@ -276,12 +276,12 @@ Show: sender, recipient, subject, full body, attachment name (or none), inferred
 | No USER\_REASON | suggests a realistic interest and marks it at CONFIRM |
 | Same inputs with and without a resume | the two emails differ; only one mentions a resume |
 
-## 15. Build notes
+## 14. Build notes
 
 - Reason for interest: this specification treats it as optional and suggests one when absent (8.1).
 - Email service and interface: ask the user before implementing them.
 
-## 16. Email template
+## 15. Email template
 
 Text inside `[fixed]...[/fixed]` is used word for word. Each `{{ai: instruction}}` slot is written by the AI. Tags such as `{{company}}` are replaced before sending.
 
