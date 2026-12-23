@@ -31,8 +31,7 @@ public/users/<username>/
 │   ├── swe.md               # Software engineering resume highlights
 │   └── ml-ai.md             # ML / AI resume highlights
 └── templates/
-    ├── general-cold-email.md # User's own copy of the general cold email template (public-only)
-    └── coffee-chat.md        # User's own copy of the coffee chat / role inquiry template (public-only)
+    └── dynamic-general-cold-email.md # Dynamic General Cold Email template (public-only)
 ```
 
 Use link tags inside any template with `{{github_url}}`, `{{website_url}}`, `{{linkedin_url}}`, `{{resume_link}}`, or `{{<custom_key>}}`.

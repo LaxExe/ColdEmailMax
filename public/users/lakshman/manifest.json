@@ -23,10 +23,6 @@
     {
       "id": "lakshman-dynamic-general-cold-email",
       "file": "templates/dynamic-general-cold-email.md"
-    },
-    {
-      "id": "lakshman-coffee-chat",
-      "file": "templates/coffee-chat.md"
     }
   ],
   "documents": [
