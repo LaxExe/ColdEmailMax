@@ -762,13 +762,15 @@ export async function generateColdEmail(
     const { subject, body } = parseSubjectAndBody(text);
     return { subject, body, mode: 'ai' };
   } catch (err) {
-    return {
-      ...buildTemplateEmail(input),
-      mode: 'template',
-      notice:
-        err instanceof Error && err.message !== 'NO_GEMINI_KEY'
-          ? `${err.message} — fell back to template mode.`
-          : 'No Gemini API key configured — using template mode.',
-    };
+    if (err instanceof Error && err.message === 'NO_GEMINI_KEY') {
+      return {
+        ...buildTemplateEmail(input),
+        mode: 'template',
+        notice: 'No Gemini API key configured — using template mode.',
+      };
+    }
+    throw new Error(
+      'Gemini API encountered an error. Please try again in 3 minutes.'
+    );
   }
 }

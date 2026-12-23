@@ -67,6 +67,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
 }) => {
   const [rawJsonInput, setRawJsonInput] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
   const [uploadedResume, setUploadedResume] = useState<ResumeAttachment | null>(
     null
   );
@@ -114,6 +115,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       lead = res.data;
     }
 
+    setApiError(null);
     setIsGenerating(true);
     try {
       const recipientName =
@@ -212,9 +214,12 @@ export const ComposePage: React.FC<ComposePageProps> = ({
         onNotify(result.notice);
       }
     } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Failed to generate email.'
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gemini API encountered an error. Please try again in 3 minutes.';
+      setApiError(msg);
+      onNotify(msg);
     } finally {
       setIsGenerating(false);
     }
@@ -223,6 +228,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const handleReset = () => {
     setRawJsonInput('');
     setJsonError(null);
+    setApiError(null);
     setUploadedResume(null);
   };
 
@@ -358,6 +364,15 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                 </button>
               )}
             </>
+          )}
+
+          {apiError && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-md border border-red-200 bg-red-50 text-xs font-mono text-red-700"
+            >
+              {apiError}
+            </div>
           )}
 
           <button
