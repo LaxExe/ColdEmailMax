@@ -1,0 +1,15 @@
+{
+  "github_url": "https://github.com/your-username",
+  "website_url": "https://yoursite.com",
+  "linkedin_url": "https://www.linkedin.com/in/your-profile/",
+  "custom_tags": [
+    {
+      "key": "portfolio_url",
+      "url": ""
+    },
+    {
+      "key": "x_url",
+      "url": ""
+    }
+  ]
+}

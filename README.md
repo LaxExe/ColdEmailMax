@@ -2,38 +2,40 @@
 
 Single-page guided cold email builder running purely on **GitHub Pages** with Google Gemini's cheapest Flash-Lite model (`gemini-3.5-flash-lite`, with `gemini-2.5-flash-lite` fallback).
 
-- **No accounts, no login, no server required** — runs directly on GitHub Pages.
-- **No exposed `.env` or secrets** — `.env` is gitignored and used only by `npm run dev` locally. On GitHub Pages, paste your Gemini key inside **Settings** (stored strictly in your own browser's `localStorage`).
+- **No server required** — runs directly on GitHub Pages with a linear JSON lead layout and full JSON paste/edit.
+- **Secure Credentials bar at the top** — enter a **Username** (persisted in `localStorage`) to load that user's preloaded context, resumes, links, and templates from `public/users/<username>/`, and enter your **Passcode / Gemini API key** (stored strictly in memory — cleared automatically whenever you swap pages or close the tab).
 - **SimpleDo-inspired UI** — clean monochrome surfaces, unboxed draft canvas, hairline borders.
 
 ## Routes
 
 | Route | Purpose |
 | :--- | :--- |
-| `/` | Open single-page guided cold email builder |
-| `/storage` | General template library + explainer of how `[fixed]` and `{{ai: ...}}` work |
-| `/lakshman` | Private workspace preloaded from `public/presets/lakshman/` |
-| `/lakshman/storage` | Lakshman's preset & custom templates |
-| `/karthik` | Private workspace preloaded from `public/presets/karthik/` |
-| `/karthik/storage` | Karthik's preset & custom templates |
+| `/` | Unified Cold Email Builder (switches user context dynamically via the top Username bar) |
+| `/agents` | `.agents` tab — complete JSON schema, extraction rules, and `.agents/lead-json-spec.md` |
+| `/storage` | Unified template library showing the active user's preloaded & custom templates |
 
-## Preloaded links & tags (`public/presets/<workspace>/links.json`)
+## Public User Storage (`public/users/<username>/`)
 
-Each private workspace loads all of its link tags automatically from `public/presets/<workspace>/links.json`:
+All per-user context, multiple resume kinds, links, and independent copies of starter templates live inside `public/users/<username>/` (e.g., `public/users/lakshman/` and `public/users/karthik/`):
 
-```json
-{
-  "github_url": "https://github.com/you",
-  "website_url": "https://yoursite.com",
-  "linkedin_url": "https://linkedin.com/in/you",
-  "resume_link": "https://yoursite.com/resume.pdf",
-  "custom_tags": [
-    { "key": "portfolio_url", "url": "https://yoursite.com/work" }
-  ]
-}
+```text
+public/users/<username>/
+├── manifest.json            # Registers profile (name, email, intro), linksFile, resumes[], templates[], documents[]
+├── context/
+│   ├── links.json           # Preloaded {{github_url}}, {{website_url}}, {{linkedin_url}}, and custom_tags[]
+│   ├── about.md             # Who you are: short bio, school/role, core technical interests
+│   ├── projects.md          # Projects & experience: concise bullets + metrics + stack for AI selection
+│   └── goals.md             # Outreach goals: target roles, availability dates, preferred ask
+├── resumes/
+│   ├── general.md           # Default general resume highlights
+│   ├── swe.md               # Software engineering resume highlights
+│   └── ml-ai.md             # ML / AI resume highlights
+└── templates/
+    ├── general-cold-email.md # User's own copy of the general cold email template (public-only)
+    └── coffee-chat.md        # User's own copy of the coffee chat / role inquiry template (public-only)
 ```
 
-Use them inside any template with `{{github_url}}`, `{{website_url}}`, `{{linkedin_url}}`, `{{resume_link}}`, or `{{<custom_key>}}`.
+Use link tags inside any template with `{{github_url}}`, `{{website_url}}`, `{{linkedin_url}}`, `{{resume_link}}`, or `{{<custom_key>}}`.
 
 ## How templates work
 
@@ -54,6 +56,12 @@ Build for GitHub Pages:
 ```bash
 npm run build
 ```
+
+## Gmail Extension (`muse-draft-extension/`)
+
+The included **Muse Draft Forwarder** Chrome extension detects Cold Email Max emails in Gmail whose subject follows `<subject> |--> <email1> <email2>` and displays one-click **Draft to ...** buttons in the bottom-right corner to open a clean Gmail compose window with the `|-->` routing stripped.
+
+See [muse-draft-extension/README.md](muse-draft-extension/README.md) for installation, optional `ALLOWED_SENDER` restriction, and usage instructions.
 
 ## Local LinkedIn Scraper (Optional Flask Server)
 

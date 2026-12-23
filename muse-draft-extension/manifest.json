@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Muse Draft Forwarder",
+  "version": "1.0",
+  "description": "Turns '|--> address' emails in Gmail into clean drafts.",
+  "content_scripts": [
+    { "matches": ["https://mail.google.com/*"], "js": ["content.js"], "run_at": "document_idle" }
+  ]
+}

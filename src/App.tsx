@@ -4,55 +4,62 @@ import {
   AppRoute,
   ContextDoc,
   EmailTemplate,
+  GeneratedEmailJson,
   ResumeAttachment,
   SenderProfile,
-  WorkspaceId,
 } from './types';
 import { Navigation } from './components/Navigation';
+import { SecureCredentialsBar } from './components/SecureCredentialsBar';
 import { SettingsModal } from './components/SettingsModal';
-import { TemplateEditorModal } from './components/TemplateEditorModal';
 import { ComposePage } from './pages/ComposePage';
 import { StoragePage } from './pages/StoragePage';
+import { AgentsPage } from './pages/AgentsPage';
 import { storage } from './services/storage';
-import { checkApiHealth } from './services/api';
+import { checkApiHealth, GEMINI_PRIMARY_MODEL } from './services/api';
 import {
   buildRouteUrl,
   detectRoute,
-  detectWorkspace,
-  loadWorkspacePreset,
+  loadUserPreset,
+  normalizeUsername,
 } from './services/workspace';
-import { BUILTIN_TEMPLATES } from './services/templateEngine';
-import { CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Mail } from 'lucide-react';
+
+const EMPTY_PROFILE: SenderProfile = {
+  name: '',
+  email: '',
+  intro: '',
+  link: '',
+  githubUrl: '',
+  websiteUrl: '',
+  linkedinUrl: '',
+  resumeUrl: '',
+  customLinks: [],
+};
 
 export function App() {
   const [route, setRoute] = useState<AppRoute>(() => detectRoute());
-  const [workspace] = useState<WorkspaceId>(() => detectWorkspace());
+  // Username persists in localStorage
+  const [username, setUsername] = useState<string>(() => storage.getUsername());
+  // Active loaded user — only populated when Submit is pressed
+  const [activeUser, setActiveUser] = useState<string>('');
+  // Passcode / API key is strictly in-memory — cleared on page swap or tab close
+  const [passcode, setPasscode] = useState<string>('');
 
-  const [profile, setProfile] = useState<SenderProfile>(() =>
-    storage.getProfile(workspace)
-  );
+  const workspace = activeUser || 'default';
+
+  const [isLoadingUser, setIsLoadingUser] = useState(false);
+
+  const [profile, setProfile] = useState<SenderProfile>(EMPTY_PROFILE);
   const [presetDocs, setPresetDocs] = useState<ContextDoc[]>([]);
-  const [presetResume, setPresetResume] = useState<ResumeAttachment | null>(
-    null
-  );
+  const [presetResumes, setPresetResumes] = useState<ResumeAttachment[]>([]);
   const [presetTemplates, setPresetTemplates] = useState<EmailTemplate[]>([]);
-  const [customTemplates, setCustomTemplates] = useState<EmailTemplate[]>(() =>
-    storage.getCustomTemplates(workspace)
-  );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
-  const [presetToggles, setPresetToggles] = useState<Record<string, boolean>>(
-    () => storage.getPresetToggles(workspace)
-  );
-  const [localContextDocs, setLocalContextDocs] = useState<ContextDoc[]>(() =>
-    storage.getLocalContextDocs(workspace)
-  );
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
   const [showSettings, setShowSettings] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState<
-    EmailTemplate | null | undefined
-  >(undefined);
+  const [generatedEmail, setGeneratedEmail] =
+    useState<GeneratedEmailJson | null>(null);
+  const [copiedOutput, setCopiedOutput] = useState(false);
 
   const showNotice = (message: string) => {
     setNotice(message);
@@ -61,193 +68,243 @@ export function App() {
     }, 3500);
   };
 
+  const resetEphemeralPasscode = () => {
+    storage.clearGeminiApiKey();
+    setPasscode('');
+    checkApiHealth(workspace)
+      .then((health) => setApiHealth(health))
+      .catch(() => setApiHealth(null));
+  };
+
   useEffect(() => {
     const handlePopState = () => {
+      if (window.location.hash !== '#email-output') {
+        setGeneratedEmail(null);
+      }
+      resetEphemeralPasscode();
       setRoute(detectRoute());
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [workspace]);
+
+  const handleEmailGenerated = (payload: GeneratedEmailJson) => {
+    setGeneratedEmail(payload);
+    window.history.pushState(
+      { view: 'email-output' },
+      '',
+      `${window.location.pathname}#email-output`
+    );
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleBackFromEmailOutput = () => {
+    if (window.location.hash === '#email-output') {
+      window.history.back();
+    } else {
+      setGeneratedEmail(null);
+    }
+  };
 
   const navigate = (nextRoute: AppRoute) => {
+    if (nextRoute !== route) {
+      resetEphemeralPasscode();
+    }
     setRoute(nextRoute);
-    const targetUrl = buildRouteUrl(nextRoute, workspace);
+    const targetUrl = buildRouteUrl(nextRoute);
     if (window.location.pathname !== targetUrl) {
       window.history.pushState(null, '', targetUrl);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  useEffect(() => {
-    checkApiHealth(workspace)
-      .then((health) => setApiHealth(health))
-      .catch(() => setApiHealth(null));
-  }, [workspace]);
+  const handleUsernameChange = (nextRaw: string) => {
+    setUsername(nextRaw);
+    storage.saveUsername(nextRaw);
+  };
 
-  useEffect(() => {
-    if (workspace === 'default') return;
-    let cancelled = false;
-    loadWorkspacePreset(workspace).then((preset) => {
-      if (cancelled) return;
-      setPresetDocs(preset.documents);
-      setPresetResume(preset.resume);
-      setPresetTemplates(preset.templates);
-      if (preset.templates[0]) {
-        setSelectedTemplateId((prev) => prev || preset.templates[0].id);
-      }
-      if (preset.profile) {
-        const hasSaved = storage.hasSavedProfile(workspace);
-        setProfile((prev) => {
-          const presetWebsite =
-            preset.profile.websiteUrl || preset.profile.link || '';
-          const mergedWebsite =
-            (hasSaved ? prev.websiteUrl || prev.link : '') || presetWebsite;
+  const handlePasscodeChange = (nextKey: string) => {
+    setPasscode(nextKey);
+  };
 
-          // Merge preset custom tags underneath any browser-saved overrides
-          const presetTags = Array.isArray(preset.profile.customLinks)
-            ? preset.profile.customLinks
-            : [];
-          const existingKeys = new Set(
-            (prev.customLinks || []).map((item) => item.key)
-          );
-          const mergedCustomLinks = [
-            ...(prev.customLinks || []),
-            ...presetTags.filter((item) => !existingKeys.has(item.key)),
-          ];
+  const handleCredentialsSubmit = async () => {
+    const normalized = normalizeUsername(username);
+    const activeScope = normalized || 'default';
+    const cleanedKey = passcode.trim();
 
-          return {
-            name: (hasSaved ? prev.name : '') || preset.profile.name || '',
-            intro: (hasSaved ? prev.intro : '') || preset.profile.intro || '',
-            link: mergedWebsite,
-            githubUrl:
-              (hasSaved ? prev.githubUrl : '') ||
-              preset.profile.githubUrl ||
-              '',
-            websiteUrl: mergedWebsite,
-            linkedinUrl:
-              (hasSaved ? prev.linkedinUrl : '') ||
-              preset.profile.linkedinUrl ||
-              '',
-            resumeUrl:
-              (hasSaved ? prev.resumeUrl : '') ||
-              preset.profile.resumeUrl ||
-              '',
-            customLinks: mergedCustomLinks,
-          };
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspace]);
+    storage.saveUsername(username);
+    storage.saveGeminiApiKey(cleanedKey, activeScope);
 
-  const allTemplates: EmailTemplate[] = useMemo(
-    () => [...presetTemplates, ...customTemplates, ...BUILTIN_TEMPLATES],
-    [presetTemplates, customTemplates]
-  );
+    if (cleanedKey) {
+      setApiHealth({
+        ok: true,
+        configured: true,
+        model: GEMINI_PRIMARY_MODEL,
+        source: 'browser',
+      });
+    } else {
+      const health = await checkApiHealth(activeScope).catch(() => null);
+      setApiHealth(health);
+    }
 
-  const contextDocs: ContextDoc[] = useMemo(() => {
-    const mergedPresets = presetDocs.map((doc) => ({
-      ...doc,
-      enabled:
-        presetToggles[doc.id] !== undefined
-          ? presetToggles[doc.id]
-          : doc.enabled,
-    }));
-    return [...mergedPresets, ...localContextDocs];
-  }, [presetDocs, presetToggles, localContextDocs]);
-
-  const handleToggleContextDoc = (id: string) => {
-    const isPreset = presetDocs.some((doc) => doc.id === id);
-    if (isPreset) {
-      const target = contextDocs.find((doc) => doc.id === id);
-      const next = {
-        ...presetToggles,
-        [id]: target ? !target.enabled : true,
-      };
-      setPresetToggles(next);
-      storage.savePresetToggles(workspace, next);
+    if (!normalized) {
+      setActiveUser('');
+      setProfile(EMPTY_PROFILE);
+      setPresetDocs([]);
+      setPresetResumes([]);
+      setPresetTemplates([]);
+      setSelectedTemplateId('');
+      showNotice(cleanedKey ? 'API key loaded for this session.' : 'Cleared user.');
       return;
     }
-    const nextLocal = localContextDocs.map((doc) =>
-      doc.id === id ? { ...doc, enabled: !doc.enabled } : doc
-    );
-    setLocalContextDocs(nextLocal);
-    storage.saveLocalContextDocs(workspace, nextLocal);
-  };
 
-  const handleAddLocalContextDoc = (title: string, content: string) => {
-    const next: ContextDoc[] = [
-      ...localContextDocs,
-      {
-        id: `local-${Date.now()}`,
-        title,
-        content,
-        source: 'local',
-        enabled: true,
-      },
-    ];
-    setLocalContextDocs(next);
-    storage.saveLocalContextDocs(workspace, next);
-    showNotice('Saved local context note.');
-  };
+    setIsLoadingUser(true);
+    try {
+      const preset = await loadUserPreset(normalized);
+      setActiveUser(normalized);
+      setPresetDocs(preset.documents);
+      setPresetResumes(preset.resumes);
+      setPresetTemplates(preset.templates);
+      setSelectedTemplateId(preset.templates[0]?.id || '');
 
-  const handleDeleteLocalContextDoc = (id: string) => {
-    const next = localContextDocs.filter((doc) => doc.id !== id);
-    setLocalContextDocs(next);
-    storage.saveLocalContextDocs(workspace, next);
-  };
+      if (preset.found && preset.profile) {
+        const presetWebsite =
+          preset.profile.websiteUrl || preset.profile.link || '';
+        const presetTags = Array.isArray(preset.profile.customLinks)
+          ? preset.profile.customLinks
+          : [];
 
-  const handleSaveTemplate = (template: EmailTemplate) => {
-    const exists = customTemplates.some((t) => t.id === template.id);
-    const next = exists
-      ? customTemplates.map((t) => (t.id === template.id ? template : t))
-      : [template, ...customTemplates];
-    setCustomTemplates(next);
-    storage.saveCustomTemplates(workspace, next);
-    setSelectedTemplateId(template.id);
-    showNotice(exists ? 'Template updated.' : 'Saved custom template.');
-  };
+        const fallbackUserEmail =
+          normalized === 'lakshman'
+            ? 'lakshman.r.2008@gmail.com'
+            : normalized === 'karthik'
+            ? 'Karthik.rnag@gmail.com'
+            : '';
 
-  const handleDeleteTemplate = (id: string) => {
-    const next = customTemplates.filter((t) => t.id !== id);
-    setCustomTemplates(next);
-    storage.saveCustomTemplates(workspace, next);
-    if (selectedTemplateId === id) {
-      setSelectedTemplateId(presetTemplates[0]?.id || '');
+        setProfile({
+          name: preset.profile.name || '',
+          email: preset.profile.email || fallbackUserEmail,
+          intro: preset.profile.intro || '',
+          link: presetWebsite,
+          githubUrl: preset.profile.githubUrl || '',
+          websiteUrl: presetWebsite,
+          linkedinUrl: preset.profile.linkedinUrl || '',
+          resumeUrl: '',
+          customLinks: presetTags,
+        });
+        showNotice(`Loaded @${normalized}.`);
+      } else {
+        setProfile(EMPTY_PROFILE);
+        showNotice(`No preset folder for @${normalized}.`);
+      }
+    } finally {
+      setIsLoadingUser(false);
     }
-    showNotice('Deleted custom template.');
   };
+
+  // Templates come strictly from public/users/<username>/templates/ after Submit
+  const allTemplates: EmailTemplate[] = useMemo(
+    () => (activeUser ? presetTemplates : []),
+    [activeUser, presetTemplates]
+  );
 
   const handleUseTemplate = (id: string) => {
     setSelectedTemplateId(id);
     navigate('compose');
   };
 
-  const handleSaveProfile = (next: SenderProfile) => {
-    storage.saveProfile(next, workspace);
-    setProfile(next);
-  };
-
   const handleClearAll = () => {
     storage.clearAll(workspace);
-    setProfile({
-      name: '',
-      intro: '',
-      link: '',
-      githubUrl: '',
-      websiteUrl: '',
-      linkedinUrl: '',
-      resumeUrl: '',
-      customLinks: [],
-    });
-    setLocalContextDocs([]);
-    setCustomTemplates([]);
-    setPresetToggles({});
-    setSelectedTemplateId(presetTemplates[0]?.id || '');
+    storage.saveUsername('');
+    setUsername('');
+    setActiveUser('');
+    setProfile(EMPTY_PROFILE);
+    setPresetDocs([]);
+    setPresetResumes([]);
+    setPresetTemplates([]);
+    setSelectedTemplateId('');
+    setPasscode('');
     setApiHealth(null);
   };
+
+  if (generatedEmail) {
+    const jsonString = JSON.stringify(generatedEmail, null, 2);
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+      generatedEmail.to
+    )}&su=${encodeURIComponent(
+      generatedEmail.subject
+    )}&body=${encodeURIComponent(generatedEmail.body)}`;
+    const mailtoUrl = `mailto:${encodeURIComponent(
+      generatedEmail.to
+    )}?subject=${encodeURIComponent(
+      generatedEmail.subject
+    )}&body=${encodeURIComponent(generatedEmail.body)}`;
+
+    const handleCopyOutput = async () => {
+      try {
+        await navigator.clipboard.writeText(jsonString);
+        setCopiedOutput(true);
+        window.setTimeout(() => setCopiedOutput(false), 1800);
+      } catch {
+        // Ignore clipboard errors
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-subtle/60 text-neutral-900 px-4 py-7 sm:py-10 animate-fadeIn">
+        <div className="max-w-3xl mx-auto bg-white border border-line rounded-md overflow-hidden">
+          <div className="px-4 py-3 bg-subtle/70 border-b border-line flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleBackFromEmailOutput}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-neutral-700 bg-white hover:bg-subtle border border-line rounded-md transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+              <span className="text-[11px] font-mono font-semibold uppercase tracking-wide text-neutral-600">
+                Generated Email JSON
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyOutput()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-neutral-900 hover:bg-neutral-800 rounded-md transition-colors"
+              >
+                {copiedOutput ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedOutput ? 'Copied' : 'Copy JSON'}</span>
+              </button>
+              <a
+                href={gmailUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open in Gmail</span>
+              </a>
+              <a
+                href={mailtoUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-900 bg-white hover:bg-subtle border border-line rounded-md transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Mail app</span>
+              </a>
+            </div>
+          </div>
+
+          <pre className="p-4 sm:p-5 text-xs sm:text-[13px] font-mono leading-relaxed text-neutral-900 whitespace-pre-wrap break-words">
+            {jsonString}
+          </pre>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white flex flex-col text-neutral-900 selection:bg-neutral-900 selection:text-white">
@@ -259,29 +316,40 @@ export function App() {
         onOpenSettings={() => setShowSettings(true)}
       />
 
+      <SecureCredentialsBar
+        username={username}
+        passcode={passcode}
+        isLoadingUser={isLoadingUser}
+        onUsernameChange={handleUsernameChange}
+        onPasscodeChange={handlePasscodeChange}
+        onSubmit={() => void handleCredentialsSubmit()}
+      />
+
       <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
         {route === 'storage' ? (
           <StoragePage
             workspace={workspace}
             templates={allTemplates}
             onUseTemplate={handleUseTemplate}
-            onEditTemplate={(tpl) => setEditingTemplate(tpl)}
+            onNotify={showNotice}
+          />
+        ) : route === 'agents' ? (
+          <AgentsPage
+            onBackToCompose={() => navigate('compose')}
             onNotify={showNotice}
           />
         ) : (
           <ComposePage
             workspace={workspace}
+            userLoaded={Boolean(activeUser)}
             profile={profile}
-            presetResume={presetResume}
-            contextDocs={contextDocs}
+            presetResumes={presetResumes}
+            contextDocs={presetDocs}
             templates={allTemplates}
             selectedTemplateId={selectedTemplateId}
             onSelectTemplateId={setSelectedTemplateId}
-            onEditTemplate={(tpl) => setEditingTemplate(tpl)}
+            onEmailGenerated={handleEmailGenerated}
             onOpenStorage={() => navigate('storage')}
-            onToggleContextDoc={handleToggleContextDoc}
-            onAddLocalContextDoc={handleAddLocalContextDoc}
-            onDeleteLocalContextDoc={handleDeleteLocalContextDoc}
             onNotify={showNotice}
           />
         )}
@@ -297,40 +365,18 @@ export function App() {
       {showSettings && (
         <SettingsModal
           workspace={workspace}
-          profile={profile}
           apiHealth={apiHealth}
           onClose={() => setShowSettings(false)}
-          onSaveProfile={handleSaveProfile}
-          onApiHealthChanged={setApiHealth}
           onClearAll={handleClearAll}
           onNotify={showNotice}
         />
       )}
 
-      {editingTemplate !== undefined && (
-        <TemplateEditorModal
-          initialTemplate={editingTemplate}
-          customTagKeys={(profile.customLinks || []).map((item) => item.key)}
-          onClose={() => setEditingTemplate(undefined)}
-          onSave={handleSaveTemplate}
-          onDelete={handleDeleteTemplate}
-          onDuplicate={handleSaveTemplate}
-        />
-      )}
-
       <footer className="border-t border-line bg-white py-5 mt-auto">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-400">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-neutral-700 lowercase">
-              cold email max
-            </span>
-            <span>•</span>
-            <span className="font-mono text-[11px] text-neutral-500">
-              {workspace !== 'default'
-                ? `Workspace: /${workspace}`
-                : 'No login • Client-free keys'}
-            </span>
-          </div>
+          <span className="font-semibold text-neutral-700 lowercase">
+            cold email max
+          </span>
           <div className="flex items-center gap-4">
             <button
               type="button"
@@ -343,12 +389,21 @@ export function App() {
             </button>
             <button
               type="button"
+              onClick={() => navigate('agents')}
+              className={`font-mono hover:text-neutral-900 transition-colors ${
+                route === 'agents' ? 'text-neutral-900 font-medium' : ''
+              }`}
+            >
+              .agents
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('storage')}
               className={`hover:text-neutral-900 transition-colors ${
                 route === 'storage' ? 'text-neutral-900 font-medium' : ''
               }`}
             >
-              {workspace !== 'default' ? `/${workspace}/storage` : '/storage'}
+              Templates
             </button>
             <button
               type="button"

@@ -16,8 +16,14 @@ const DEFAULT_PROFILE: SenderProfile = {
   customLinks: [],
 };
 
+const ACTIVE_USERNAME_KEY = 'cold-email-max:active-username:v1';
+
+// Passcode / Gemini API key is strictly in-memory (cleared on tab close, refresh, or page swap).
+let ephemeralGeminiApiKey = '';
+
 function keyFor(workspace: WorkspaceId, name: string): string {
-  return `cold-email-max:${workspace}:${name}:v1`;
+  const scope = (workspace || 'default').trim().toLowerCase() || 'default';
+  return `cold-email-max:${scope}:${name}:v1`;
 }
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -39,6 +45,32 @@ function safeWrite(key: string, value: unknown): void {
 }
 
 export const storage = {
+  getUsername(): string {
+    try {
+      return (window.localStorage.getItem(ACTIVE_USERNAME_KEY) || '')
+        .trim()
+        .toLowerCase();
+    } catch {
+      return '';
+    }
+  },
+
+  saveUsername(username: string): void {
+    try {
+      const cleaned = username
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '');
+      if (cleaned) {
+        window.localStorage.setItem(ACTIVE_USERNAME_KEY, cleaned);
+      } else {
+        window.localStorage.removeItem(ACTIVE_USERNAME_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  },
+
   getProfile(workspace: WorkspaceId = 'default'): SenderProfile {
     const data = safeRead<Partial<SenderProfile>>(
       keyFor(workspace, 'profile'),
@@ -115,30 +147,26 @@ export const storage = {
     safeWrite(keyFor(workspace, 'templates'), templates);
   },
 
-  getGeminiApiKey(workspace: WorkspaceId = 'default'): string {
-    try {
-      return (
-        window.localStorage.getItem(keyFor(workspace, 'gemini-key')) || ''
-      ).trim();
-    } catch {
-      return '';
-    }
+  getGeminiApiKey(_workspace: WorkspaceId = 'default'): string {
+    return ephemeralGeminiApiKey;
   },
 
   saveGeminiApiKey(key: string, workspace: WorkspaceId = 'default'): void {
+    ephemeralGeminiApiKey = key.trim();
+    // Ensure no legacy persisted API key remains in localStorage
     try {
-      const cleaned = key.trim();
-      if (cleaned) {
-        window.localStorage.setItem(keyFor(workspace, 'gemini-key'), cleaned);
-      } else {
-        window.localStorage.removeItem(keyFor(workspace, 'gemini-key'));
-      }
+      window.localStorage.removeItem(keyFor(workspace, 'gemini-key'));
     } catch {
       // Ignore storage errors
     }
   },
 
+  clearGeminiApiKey(): void {
+    ephemeralGeminiApiKey = '';
+  },
+
   clearAll(workspace: WorkspaceId = 'default'): void {
+    ephemeralGeminiApiKey = '';
     try {
       window.localStorage.removeItem(keyFor(workspace, 'profile'));
       window.localStorage.removeItem(keyFor(workspace, 'api-url'));

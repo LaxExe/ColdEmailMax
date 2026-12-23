@@ -1,6 +1,6 @@
 import React from 'react';
 import { ApiHealth, AppRoute, WorkspaceId } from '../types';
-import { ArrowLeft, LayoutTemplate, Settings } from 'lucide-react';
+import { Bot, LayoutTemplate, PencilLine, Settings } from 'lucide-react';
 
 interface NavigationProps {
   route: AppRoute;
@@ -19,6 +19,13 @@ export const Navigation: React.FC<NavigationProps> = ({
 }) => {
   const isApiLive = Boolean(apiHealth?.ok && apiHealth?.configured);
 
+  const tabClass = (active: boolean) =>
+    `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors ${
+      active
+        ? 'bg-neutral-900 text-white border-neutral-900'
+        : 'bg-white text-neutral-700 border-line hover:bg-subtle hover:text-neutral-900'
+    }`;
+
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-line pt-safe">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-3">
@@ -32,34 +39,39 @@ export const Navigation: React.FC<NavigationProps> = ({
           </span>
         </button>
 
-        <div className="flex items-center gap-2 text-xs">
-          {route === 'storage' ? (
-            <button
-              type="button"
-              onClick={() => onNavigate('compose')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-line hover:bg-subtle text-xs font-medium text-neutral-800 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Compose</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate('storage')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-line hover:bg-subtle text-xs font-medium text-neutral-700 hover:text-neutral-900 transition-colors"
-              title={
-                workspace !== 'default'
-                  ? `Browse templates (/${workspace}/storage)`
-                  : 'Browse general templates (/storage)'
-              }
-            >
-              <LayoutTemplate className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Templates</span>
-            </button>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => onNavigate('compose')}
+            className={tabClass(route === 'compose')}
+            title="Cold Email Builder"
+          >
+            <PencilLine className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Compose</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('agents')}
+            className={`${tabClass(route === 'agents')} font-mono`}
+            title="JSON schema & extraction spec for AI agents"
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span>.agents</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('storage')}
+            className={tabClass(route === 'storage')}
+            title="Browse templates (/storage)"
+          >
+            <LayoutTemplate className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Templates</span>
+          </button>
 
           {workspace !== 'default' && (
-            <span className="hidden sm:inline-flex items-center px-2 py-1 rounded-md bg-subtle border border-line text-[11px] font-mono font-medium text-neutral-800">
+            <span className="hidden md:inline-flex items-center px-2 py-1 rounded-md bg-subtle border border-line text-[11px] font-mono font-medium text-neutral-800">
               @{workspace}
             </span>
           )}
@@ -75,7 +87,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                 isApiLive ? 'bg-emerald-500' : 'bg-neutral-300'
               }`}
             />
-            <span className="text-[11px] font-mono font-medium text-neutral-700 whitespace-nowrap">
+            <span className="hidden sm:inline text-[11px] font-mono font-medium text-neutral-700 whitespace-nowrap">
               {isApiLive ? 'Gemini Live' : 'Template'}
             </span>
           </button>

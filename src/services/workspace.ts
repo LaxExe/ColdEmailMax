@@ -5,7 +5,6 @@ import {
   EmailTemplate,
   ResumeAttachment,
   SenderProfile,
-  WorkspaceId,
 } from '../types';
 import { parseFrontmatter } from './templateEngine';
 
@@ -17,9 +16,18 @@ interface PresetLinksFile {
   custom_tags?: Array<{ key?: string; url?: string }>;
 }
 
+interface PresetResumeEntry {
+  id: string;
+  title?: string;
+  kind?: string;
+  file: string;
+  pdfUrl?: string;
+}
+
 interface PresetManifest {
   profile?: Partial<SenderProfile>;
   linksFile?: string;
+  resumes?: PresetResumeEntry[];
   resume?: {
     title?: string;
     file?: string;
@@ -37,9 +45,11 @@ interface PresetManifest {
   }>;
 }
 
-export interface LoadedPreset {
+export interface LoadedUserPreset {
+  found: boolean;
+  username: string;
   profile: Partial<SenderProfile>;
-  resume: ResumeAttachment | null;
+  resumes: ResumeAttachment[];
   templates: EmailTemplate[];
   documents: ContextDoc[];
 }
@@ -49,63 +59,107 @@ export function getAppBasePath(): string {
   return base.endsWith('/') ? base : `${base}/`;
 }
 
+export function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '');
+}
+
 export function detectRoute(): AppRoute {
   const pathname = window.location.pathname || '';
   const hash = (window.location.hash || '').toLowerCase();
-  if (/\/storage\/?$/i.test(pathname) || hash === '#storage' || hash === '#/storage') {
+  if (
+    /\/\.?agents\/?$/i.test(pathname) ||
+    hash === '#agents' ||
+    hash === '#/agents' ||
+    hash === '#.agents' ||
+    hash === '#/.agents'
+  ) {
+    return 'agents';
+  }
+  if (
+    /\/storage\/?$/i.test(pathname) ||
+    hash === '#storage' ||
+    hash === '#/storage'
+  ) {
     return 'storage';
   }
   return 'compose';
 }
 
-export function detectWorkspace(): WorkspaceId {
-  const pathname = window.location.pathname || '';
-  const hash = (window.location.hash || '').toLowerCase();
-  if (/\/lakshman(\/|$)/i.test(pathname) || hash === '#lakshman' || hash === '#/lakshman') {
-    return 'lakshman';
-  }
-  if (/\/karthik(\/|$)/i.test(pathname) || hash === '#karthik' || hash === '#/karthik') {
-    return 'karthik';
-  }
-  return 'default';
-}
-
-export function buildRouteUrl(route: AppRoute, workspace: WorkspaceId): string {
+export function buildRouteUrl(route: AppRoute): string {
   const base = getAppBasePath();
-  if (route === 'storage') {
-    if (workspace === 'lakshman') return `${base}lakshman/storage/`;
-    if (workspace === 'karthik') return `${base}karthik/storage/`;
-    return `${base}storage/`;
-  }
-  if (workspace === 'lakshman') return `${base}lakshman/`;
-  if (workspace === 'karthik') return `${base}karthik/`;
+  if (route === 'agents') return `${base}agents/`;
+  if (route === 'storage') return `${base}storage/`;
   return base;
 }
 
-export async function loadWorkspacePreset(
-  workspace: WorkspaceId
-): Promise<LoadedPreset> {
-  if (workspace === 'default') {
-    return { profile: {}, resume: null, templates: [], documents: [] };
+export async function loadUserPreset(
+  rawUsername: string
+): Promise<LoadedUserPreset> {
+  const username = normalizeUsername(rawUsername);
+  if (!username) {
+    return {
+      found: false,
+      username: '',
+      profile: {},
+      resumes: [],
+      templates: [],
+      documents: [],
+    };
   }
 
-  const presetRoot = `${getAppBasePath()}presets/${workspace}/`;
+  const presetRoot = `${getAppBasePath()}users/${encodeURIComponent(username)}/`;
 
   try {
     const manifestRes = await fetch(`${presetRoot}manifest.json`, {
       cache: 'no-cache',
     });
     if (!manifestRes.ok) {
-      return { profile: {}, resume: null, templates: [], documents: [] };
+      return {
+        found: false,
+        username,
+        profile: {},
+        resumes: [],
+        templates: [],
+        documents: [],
+      };
     }
+
+    const contentType = manifestRes.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      return {
+        found: false,
+        username,
+        profile: {},
+        resumes: [],
+        templates: [],
+        documents: [],
+      };
+    }
+
     const manifest = (await manifestRes.json()) as PresetManifest;
     const entries = Array.isArray(manifest.documents) ? manifest.documents : [];
     const templateEntries = Array.isArray(manifest.templates)
       ? manifest.templates
       : [];
-    const linksFile = manifest.linksFile || 'links.json';
+    const resumeEntries: PresetResumeEntry[] = Array.isArray(manifest.resumes)
+      ? manifest.resumes
+      : manifest.resume?.file
+      ? [
+          {
+            id: 'default',
+            title: manifest.resume.title || manifest.resume.file,
+            kind: 'General',
+            file: manifest.resume.file,
+            pdfUrl: manifest.resume.pdfUrl,
+          },
+        ]
+      : [];
+    const linksFile = manifest.linksFile || 'context/links.json';
 
-    const [docs, resume, templates, linksData] = await Promise.all([
+    const [docs, resumes, templates, linksData] = await Promise.all([
       Promise.all(
         entries.map(async (entry): Promise<ContextDoc | null> => {
           try {
@@ -126,24 +180,28 @@ export async function loadWorkspacePreset(
           }
         })
       ),
-      (async (): Promise<ResumeAttachment | null> => {
-        if (!manifest.resume?.file) return null;
-        try {
-          const resumeRes = await fetch(`${presetRoot}${manifest.resume.file}`, {
-            cache: 'no-cache',
-          });
-          if (!resumeRes.ok) return null;
-          const content = (await resumeRes.text()).trim();
-          return {
-            fileName: manifest.resume.title || manifest.resume.file,
-            content,
-            source: 'preset',
-            pdfUrl: manifest.resume.pdfUrl?.trim() || undefined,
-          };
-        } catch {
-          return null;
-        }
-      })(),
+      Promise.all(
+        resumeEntries.map(async (entry): Promise<ResumeAttachment | null> => {
+          try {
+            const resumeRes = await fetch(`${presetRoot}${entry.file}`, {
+              cache: 'no-cache',
+            });
+            if (!resumeRes.ok) return null;
+            const content = (await resumeRes.text()).trim();
+            return {
+              id: entry.id,
+              fileName: entry.title || entry.file,
+              kind: entry.kind || entry.title || 'Resume',
+              content,
+              source: 'preset',
+              pdfUrl: entry.pdfUrl?.trim() || undefined,
+              filePath: entry.file,
+            };
+          } catch {
+            return null;
+          }
+        })
+      ),
       Promise.all(
         templateEntries.map(async (entry): Promise<EmailTemplate | null> => {
           try {
@@ -156,7 +214,7 @@ export async function loadWorkspacePreset(
             return {
               id: entry.id,
               name: parsed.name || entry.id,
-              description: parsed.description || 'Preloaded preset template.',
+              description: parsed.description || 'Preloaded user template.',
               subject: parsed.subject || 'quick question re: {{company}}',
               content: parsed.body,
               source: 'preset',
@@ -206,6 +264,10 @@ export async function loadWorkspacePreset(
       baseProfile.link?.trim() ||
       '';
 
+    const loadedResumes = resumes.filter(
+      (item): item is ResumeAttachment => item !== null
+    );
+
     const mergedProfile: Partial<SenderProfile> = {
       ...baseProfile,
       githubUrl:
@@ -218,19 +280,28 @@ export async function loadWorkspacePreset(
         '',
       resumeUrl:
         linksData?.resume_link?.trim() ||
-        manifest.resume?.pdfUrl?.trim() ||
+        loadedResumes[0]?.pdfUrl?.trim() ||
         baseProfile.resumeUrl?.trim() ||
         '',
       customLinks: presetCustomTags,
     };
 
     return {
+      found: true,
+      username,
       profile: mergedProfile,
-      resume,
+      resumes: loadedResumes,
       templates: templates.filter((tpl): tpl is EmailTemplate => tpl !== null),
       documents: docs.filter((doc): doc is ContextDoc => doc !== null),
     };
   } catch {
-    return { profile: {}, resume: null, templates: [], documents: [] };
+    return {
+      found: false,
+      username,
+      profile: {},
+      resumes: [],
+      templates: [],
+      documents: [],
+    };
   }
 }

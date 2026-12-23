@@ -3,13 +3,7 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const STATIC_SPA_ROUTES = [
-  'lakshman',
-  'lakshman/storage',
-  'karthik',
-  'karthik/storage',
-  'storage',
-]
+const STATIC_SPA_ROUTES = ['storage', 'agents']
 
 function spaSubpathFallback(): Plugin {
   return {

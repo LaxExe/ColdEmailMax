@@ -1,6 +1,6 @@
-export type AppRoute = 'compose' | 'storage';
+export type AppRoute = 'compose' | 'storage' | 'agents';
 
-export type WorkspaceId = 'default' | 'lakshman' | 'karthik';
+export type WorkspaceId = string;
 
 export type EmailLength = 'ultra-short' | 'short';
 
@@ -17,6 +17,7 @@ export interface CustomLinkTag {
 
 export interface SenderProfile {
   name: string;
+  email?: string;
   intro: string;
   link: string;
   githubUrl: string;
@@ -35,11 +36,14 @@ export interface ContextDoc {
 }
 
 export interface ResumeAttachment {
+  id?: string;
   fileName: string;
+  kind?: string;
   content: string;
   source: 'custom' | 'preset';
   fileSize?: number;
   pdfUrl?: string;
+  filePath?: string;
 }
 
 export interface EmailTemplate {
@@ -69,4 +73,10 @@ export interface ApiHealth {
   configured: boolean;
   model: string;
   source: 'browser' | 'local-env' | null;
+}
+
+export interface GeneratedEmailJson {
+  to: string;
+  subject: string;
+  body: string;
 }

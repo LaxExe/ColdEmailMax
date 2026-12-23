@@ -154,6 +154,56 @@ export function interpolateVars(text: string, vars: TemplateVariables): string {
   return result;
 }
 
+export interface ParsedSubjectTemplate {
+  hasAi: boolean;
+  outline: string;
+  fallbackSubject: string;
+}
+
+export function parseSubjectTemplate(
+  rawSubject: string,
+  vars: TemplateVariables
+): ParsedSubjectTemplate {
+  const defaultFallback = `quick question re: ${(vars.company || 'your team').toLowerCase()}`;
+  const trimmed = rawSubject.trim();
+  if (!trimmed) {
+    return {
+      hasAi: false,
+      outline: defaultFallback,
+      fallbackSubject: defaultFallback,
+    };
+  }
+
+  // Interpolate {{company}}, {{recipient_first_name}}, etc. first so nested vars
+  // inside {{ai: ... {{company}}}} resolve cleanly before parsing AI slots.
+  const interpolated = interpolateVars(trimmed, vars);
+  const segments = parseTemplateMarkdown(interpolated);
+  const hasAi = segments.some((seg) => seg.type === 'ai');
+
+  if (!hasAi) {
+    const clean = interpolated.replace(/\s+/g, ' ').trim() || defaultFallback;
+    return { hasAi: false, outline: clean, fallbackSubject: clean };
+  }
+
+  const outline = segments
+    .map((seg) => (seg.type === 'ai' ? `<<AI: ${seg.content}>>` : seg.content))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const fallbackSubject = segments
+    .map((seg) => (seg.type === 'ai' ? defaultFallback : seg.content))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return {
+    hasAi: true,
+    outline,
+    fallbackSubject: fallbackSubject || defaultFallback,
+  };
+}
+
 function normalizeSentence(text: string): string {
   const trimmed = text.trim().replace(/\.+$/, '');
   if (!trimmed) return '';
@@ -367,24 +417,22 @@ export function renderTemplateLocally(
     customLinks: input.customLinks,
   };
 
-  const segments = parseTemplateMarkdown(template.content);
+  const segments = parseTemplateMarkdown(
+    interpolateVars(template.content, vars)
+  );
   const assembled = segments
     .map((seg) => {
       if (seg.type === 'ai') {
         return fillAiSlotLocally(seg.content, input);
       }
-      return interpolateVars(seg.content, vars);
+      return seg.content;
     })
     .join('')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-  const subject = interpolateVars(
-    template.subject.trim() || `quick note re: ${vars.company.toLowerCase()}`,
-    vars
-  )
-    .replace(/\s+/g, ' ')
-    .trim();
+  const parsedSubject = parseSubjectTemplate(template.subject, vars);
+  const subject = parsedSubject.fallbackSubject;
 
   return { subject, body: assembled };
 }
@@ -407,6 +455,18 @@ export function serializeTemplateMarkdown(template: EmailTemplate): string {
   });
 
   return lines.join('\n');
+}
+
+export function isDynamicGeneralColdEmail(
+  template: EmailTemplate | null | undefined
+): boolean {
+  if (!template) return false;
+  const id = template.id.trim().toLowerCase();
+  const name = template.name.trim().toLowerCase();
+  return (
+    name === 'dynamic general cold email' ||
+    id.includes('dynamic-general-cold-email')
+  );
 }
 
 export const BUILTIN_TEMPLATES: EmailTemplate[] = [];

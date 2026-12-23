@@ -1,0 +1,58 @@
+{
+  "profile": {
+    "name": "Karthik",
+    "email": "Karthik.rnag@gmail.com",
+    "intro": "",
+    "link": "",
+    "githubUrl": "",
+    "websiteUrl": "",
+    "linkedinUrl": "",
+    "resumeUrl": ""
+  },
+  "linksFile": "context/links.json",
+  "resumes": [
+    {
+      "id": "general",
+      "title": "General Resume",
+      "kind": "General",
+      "file": "resumes/general.md",
+      "pdfUrl": ""
+    }
+  ],
+  "templates": [
+    {
+      "id": "karthik-dynamic-general-cold-email",
+      "file": "templates/dynamic-general-cold-email.md"
+    },
+    {
+      "id": "karthik-coffee-chat",
+      "file": "templates/coffee-chat.md"
+    }
+  ],
+  "documents": [
+    {
+      "id": "about",
+      "title": "About & Background",
+      "file": "context/about.md",
+      "enabledByDefault": true
+    },
+    {
+      "id": "experience",
+      "title": "Past Experience",
+      "file": "context/experience.md",
+      "enabledByDefault": true
+    },
+    {
+      "id": "projects",
+      "title": "Projects",
+      "file": "context/projects.md",
+      "enabledByDefault": true
+    },
+    {
+      "id": "goals",
+      "title": "Outreach Goals",
+      "file": "context/goals.md",
+      "enabledByDefault": true
+    }
+  ]
+}
