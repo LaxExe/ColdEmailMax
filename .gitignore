@@ -15,3 +15,9 @@ dist-ssr
 .DS_Store
 .vercel
 .vite
+
+# Local Python LinkedIn scraper
+local-scraper/.venv
+local-scraper/__pycache__
+local-scraper/linkedin_session.json
+*.pyc

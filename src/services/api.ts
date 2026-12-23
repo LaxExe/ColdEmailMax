@@ -24,6 +24,7 @@ import {
 
 export const GEMINI_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
+export const LOCAL_LINKEDIN_SCRAPER_URL = 'http://127.0.0.1:8787';
 
 export interface CompanyInfoResult {
   companyName: string;
@@ -44,6 +45,7 @@ export interface FindEmailResult {
 export interface GenerateEmailInput {
   recipientName: string;
   recipientRole: string;
+  recipientRoleDescription?: string;
   recipientEmail: string;
   companyName: string;
   companyUrl: string;
@@ -76,9 +78,12 @@ export interface LinkedInLookupResult {
   enriched: boolean;
   fullName: string;
   role?: string;
+  roleDescription?: string;
   companyName?: string;
   companyUrl?: string;
+  companyBlurb?: string;
   companyDomain?: string;
+  about?: string;
   email?: string;
   provider?: string;
   notice?: string;
@@ -347,15 +352,92 @@ export function parseNameFromLinkedInUrl(raw: string): string {
 export async function lookupLinkedInProfile(
   url: string
 ): Promise<LinkedInLookupResult> {
-  const fallbackName = parseNameFromLinkedInUrl(url);
+  const trimmed = url.trim();
+  const normalizedUrl = trimmed
+    ? /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`
+    : '';
+  const fallbackName = parseNameFromLinkedInUrl(normalizedUrl);
   if (!fallbackName) {
     throw new Error('Enter a valid LinkedIn profile URL (linkedin.com/in/...).');
   }
-  return {
-    enriched: false,
-    fullName: fallbackName,
-    notice: 'Filled name from LinkedIn URL.',
-  };
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 75000);
+
+  try {
+    const res = await fetch(`${LOCAL_LINKEDIN_SCRAPER_URL}/scrape`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: normalizedUrl }),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      name?: string;
+      company?: string;
+      companyUrl?: string;
+      companyAbout?: string;
+      role?: string;
+      description?: string;
+      about?: string;
+      error?: string;
+    };
+
+    if (res.ok && data.ok) {
+      const fullName = data.name?.trim() || fallbackName;
+      const role = data.role?.trim() || undefined;
+      const companyName = data.company?.trim() || undefined;
+      const companyUrl = data.companyUrl?.trim() || undefined;
+      const companyBlurb = data.companyAbout?.trim() || undefined;
+      const roleDescription = data.description?.trim() || undefined;
+      const about = data.about?.trim() || undefined;
+
+      const filledParts = [
+        fullName ? 'name' : '',
+        companyName ? 'employer' : '',
+        companyUrl ? 'company URL' : '',
+        companyBlurb ? 'company bio' : '',
+        role ? 'role' : '',
+        roleDescription ? 'description' : '',
+      ].filter(Boolean);
+
+      return {
+        enriched: true,
+        fullName,
+        role,
+        roleDescription,
+        companyName,
+        companyUrl,
+        companyBlurb,
+        about,
+        provider: 'local-flask',
+        notice:
+          filledParts.length > 0
+            ? `Scraped ${filledParts.join(', ')} from LinkedIn.`
+            : 'LinkedIn profile scraped.',
+      };
+    }
+
+    return {
+      enriched: false,
+      fullName: fallbackName,
+      notice: data.error
+        ? `${data.error} — filled name from URL.`
+        : `Local scraper returned HTTP ${res.status} — filled name from URL.`,
+    };
+  } catch {
+    return {
+      enriched: false,
+      fullName: fallbackName,
+      notice:
+        'Local Flask scraper not reachable on :8787 — filled name from URL.',
+    };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 function parseSubjectAndBody(raw: string): { subject: string; body: string } {
@@ -549,6 +631,9 @@ export async function generateColdEmail(
         `Suggested subject: ${fallbackSubject}`,
         `Recipient name: ${vars.recipient_name}`,
         input.recipientRole ? `Recipient role: ${input.recipientRole}` : '',
+        input.recipientRoleDescription
+          ? `Recipient most recent role description: ${input.recipientRoleDescription.trim()}`
+          : '',
         `Company: ${company}`,
         input.companyBlurb ? `Brief company blurb: ${input.companyBlurb}` : '',
         input.senderIntro ? `Sender intro: ${input.senderIntro}` : '',
@@ -620,6 +705,9 @@ export async function generateColdEmail(
     const userPrompt = [
       `Recipient name: ${vars.recipient_name}`,
       input.recipientRole ? `Recipient role: ${input.recipientRole}` : '',
+      input.recipientRoleDescription
+        ? `Recipient most recent role description: ${input.recipientRoleDescription.trim()}`
+        : '',
       `Company: ${company}`,
       input.companyUrl ? `Company URL: ${input.companyUrl}` : '',
       input.companyBlurb ? `Brief company blurb: ${input.companyBlurb}` : '',

@@ -115,6 +115,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
   const [recipientLinkedIn, setRecipientLinkedIn] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [recipientRole, setRecipientRole] = useState('');
+  const [recipientRoleDescription, setRecipientRoleDescription] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
   const [showOptionalPerson, setShowOptionalPerson] = useState(false);
   const [isLookingUpLinkedIn, setIsLookingUpLinkedIn] = useState(false);
@@ -185,7 +186,9 @@ export const ComposePage: React.FC<ComposePageProps> = ({
 
   // Step completion indicators
   const step1Done = Boolean(recipientLinkedIn.trim() || recipientName.trim());
-  const step2Done = Boolean(companyUrl.trim() && (companyName.trim() || companyBlurb.trim()));
+  const step2Done = Boolean(
+    companyName.trim() || (companyUrl.trim() && companyBlurb.trim())
+  );
   const step3Done = Boolean(extraContext.trim());
   const step4Done = Boolean(selectedTemplateId);
   const step5Done = Boolean(activeResume);
@@ -257,11 +260,25 @@ export const ComposePage: React.FC<ComposePageProps> = ({
       const info = await lookupLinkedInProfile(recipientLinkedIn);
       if (info.fullName) setRecipientName(info.fullName);
       if (info.role) setRecipientRole(info.role);
+      if (info.roleDescription) setRecipientRoleDescription(info.roleDescription);
       if (info.companyName) setCompanyName(info.companyName);
+      if (info.companyBlurb) {
+        setCompanyBlurb(info.companyBlurb);
+        setScanStatus('api');
+        if (info.companyUrl) {
+          const scrapedDomain = extractDomain(info.companyUrl);
+          if (scrapedDomain) {
+            lastScannedDomainRef.current = scrapedDomain;
+          }
+        }
+      }
       if (info.companyUrl) {
         setCompanyUrl(info.companyUrl);
       }
       if (info.email) setRecipientEmail(info.email);
+      if (info.enriched || info.role || info.roleDescription) {
+        setShowOptionalPerson(true);
+      }
 
       if (info.notice) {
         onNotify(info.notice);
@@ -400,6 +417,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
         {
           recipientName,
           recipientRole,
+          recipientRoleDescription: recipientRoleDescription.trim() || undefined,
           recipientEmail,
           companyName: resolvedCompany,
           companyUrl,
@@ -453,6 +471,7 @@ export const ComposePage: React.FC<ComposePageProps> = ({
     setRecipientLinkedIn('');
     setRecipientName('');
     setRecipientRole('');
+    setRecipientRoleDescription('');
     setRecipientEmail('');
     setCompanyUrl('');
     setCompanyName('');
@@ -672,6 +691,26 @@ export const ComposePage: React.FC<ComposePageProps> = ({
                       onChange={(e) => setRecipientRole(e.target.value)}
                       placeholder="Head of Engineering"
                       className={`${inputClass} bg-white`}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="recipient-role-description"
+                      className={labelClass}
+                    >
+                      Most recent role description (optional — auto-filled from
+                      LinkedIn)
+                    </label>
+                    <textarea
+                      id="recipient-role-description"
+                      rows={3}
+                      value={recipientRoleDescription}
+                      onChange={(e) =>
+                        setRecipientRoleDescription(e.target.value)
+                      }
+                      placeholder="Summary of their most recent role & responsibilities..."
+                      className={`${inputClass} bg-white resize-y`}
                     />
                   </div>
                 </div>
